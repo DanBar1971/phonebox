@@ -19,7 +19,12 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug testDebugUnitTest --no-daemon --console=plain
+          ./gradlew assembleDebug --no-daemon --console=plain
+      - name: Run unit tests (Maven Central)
+        working-directory: android
+        env:
+          JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
+        run: ./gradlew testDebugUnitTest --no-daemon --console=plain
       - name: Verify APK and permissions
         shell: bash
         run: |
