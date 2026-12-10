@@ -7,3 +7,6 @@ No Vision update required. Subscribe to alien_vision/nexo/health, alien_vision/s
 
 ## 0.2.2 — Vision diagnostics
 New installations default to the confirmed Dell prefix `frigate`; existing user settings are preserved. Vision details show broker address, prefix, MQTT SUBACK, received/accepted/rejected counters and most recent topic/rejection reason (never credentials or raw messages). The Dell stats fixture was taken from an actual MQTT subscription. No changes to Vision or Mosquitto. If the broker silently filters a client due to ACLs, subscription acknowledgement alone cannot prove access.
+
+## 0.2.3 — Permanent Android signing
+The package name remains `pt.alien.nexo.hivedirect`. Set repository Actions secret `HIVE_ANDROID_SIGNING` to the private JSON bundle supplied to the owner, containing `keystore_base64` and `password`. Never commit the bundle. Release workflow fails if missing and checks certificate SHA-256 `9b7dba60fb7c84ebb4cf94d4c5a1221e31474cc4fbd0293bcf60bf2ef76647c0` before artifact publication. Old debug APKs were signed with ephemeral runners' keys and require one final uninstall before installing a permanently signed APK; later builds retain app settings through upgrades. Preserve the private key backup securely. No functional server or MQTT changes in this release.
