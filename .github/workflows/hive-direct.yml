@@ -21,10 +21,10 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y mosquitto
-          printf 'listener 18883 127.0.0.1\nallow_anonymous true\npersistence false\n' > "$RUNNER_TEMP/hive-test.conf"
-          mosquitto -c "$RUNNER_TEMP/hive-test.conf" > "$RUNNER_TEMP/hive-test.log" 2>&1 &
+          printf 'listener 18883 127.0.0.1\nallow_anonymous true\npersistence false\n' | sudo tee /etc/mosquitto/conf.d/hive-test.conf >/dev/null
+          sudo systemctl restart mosquitto
           for i in $(seq 1 30); do if (echo > /dev/tcp/127.0.0.1/18883) 2>/dev/null; then exit 0; fi; sleep 1; done
-          cat "$RUNNER_TEMP/hive-test.log"
+          sudo journalctl -u mosquitto -n 40 --no-pager
           exit 1
       - name: Restore permanent release signing key (required)
         env:
