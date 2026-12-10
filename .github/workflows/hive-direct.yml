@@ -17,6 +17,15 @@ jobs:
           cache: gradle
       - name: Check dashboard syntax
         run: node --check android/app/src/main/assets/www/hive-direct.js
+      - name: Start isolated MQTT broker for integration tests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y mosquitto
+          printf 'listener 18883 127.0.0.1\nallow_anonymous true\npersistence false\n' > "$RUNNER_TEMP/hive-test.conf"
+          mosquitto -c "$RUNNER_TEMP/hive-test.conf" > "$RUNNER_TEMP/hive-test.log" 2>&1 &
+          for i in $(seq 1 30); do if (echo > /dev/tcp/127.0.0.1/18883) 2>/dev/null; then exit 0; fi; sleep 1; done
+          cat "$RUNNER_TEMP/hive-test.log"
+          exit 1
       - name: Restore permanent release signing key (required)
         env:
           HIVE_SIGNING_BUNDLE: ${{ secrets.HIVE_ANDROID_SIGNING }}
@@ -44,13 +53,14 @@ jobs:
         working-directory: android
         env:
           JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
+          HIVE_TEST_BROKER: '18883'
         run: |
           chmod +x gradlew
           ./gradlew testDebugUnitTest assembleRelease --no-daemon --console=plain
       - name: Verify APK manifest and signature
         run: |
           mkdir -p dist
-          cp android/app/build/outputs/apk/release/app-release.apk dist/ALIEN-HIVE-DIRECT-0.2.3.apk
+          cp android/app/build/outputs/apk/release/app-release.apk dist/ALIEN-HIVE-DIRECT-0.2.4.apk
           tools_dir="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
           "$tools_dir/apksigner" verify --verbose --print-certs dist/*.apk | tee dist/signature.txt
           actual="$(sed -nE 's/^(Signer #[0-9]+|V[0-9.]+ Signer( #[0-9]+)?):? certificate SHA-256 digest: ([[:xdigit:]]{64})[[:space:]]*$/\3/p' dist/signature.txt | tr '[:upper:]' '[:lower:]' | sort -u)"
@@ -61,7 +71,7 @@ jobs:
           (cd dist && sha256sum *.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: ALIEN-HIVE-DIRECT-0.2.3
+          name: ALIEN-HIVE-DIRECT-0.2.4
           path: dist/
       - name: Remove temporary signing key
         if: always()

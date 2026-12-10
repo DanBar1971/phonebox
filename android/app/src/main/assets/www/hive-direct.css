@@ -8,3 +8,5 @@
 .dial svg{width:100%;height:100%;overflow:visible}
 .label{line-height:14px}
 .detail .gauges{min-height:0}
+
+.detail .note{overflow-wrap:anywhere;white-space:normal;flex:none;min-height:12px}.detail .chart{flex:1;min-height:18px;height:auto}

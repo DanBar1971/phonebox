@@ -10,3 +10,6 @@ New installations default to the confirmed Dell prefix `frigate`; existing user 
 
 ## 0.2.3 — Permanent Android signing
 The package name remains `pt.alien.nexo.hivedirect`. Set repository Actions secret `HIVE_ANDROID_SIGNING` to the private JSON bundle supplied to the owner, containing `keystore_base64` and `password`. Never commit the bundle. Release workflow fails if missing and checks certificate SHA-256 `9b7dba60fb7c84ebb4cf94d4c5a1221e31474cc4fbd0293bcf60bf2ef76647c0` before artifact publication. Old debug APKs were signed with ephemeral runners' keys and require one final uninstall before installing a permanently signed APK; later builds retain app settings through upgrades. Preserve the private key backup securely. No functional server or MQTT changes in this release.
+
+## 0.2.4 — Independent Vision telemetry sources
+Raw stats and health are stored independently and merged only while fresh. Missing/null fields in health cannot erase CPU/RAM from raw stats. Overview distinguishes initial publication wait from missing data; detailed counters distinguish stats and health. CI tests both the real Dell fixture and actual local Mosquitto MQTT delivery through the Android JVM feed. No changes to server or broker on site. Existing permanent signing retained.

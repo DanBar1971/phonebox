@@ -32,4 +32,45 @@ class HiveDirectFeedTest {
         assertEquals(26.25,v.getDouble("disk_percent"),0.02)
         assertEquals(80.1663,v.getDouble("disk_free_gib"),0.001)
     }
+    private fun stats(t:Long)=JSONObject("""{"service":{"last_updated":$t,"storage":{"/media/frigate/recordings":{"total":119614.6,"used":31403.2,"free":82090.3}}},"cpu_usages":{"frigate.full_system":{"cpu":"42.3","mem":"59.4"}}}""")
+    private fun health(t:Long)=JSONObject("""{"schema":"nexo.alien_vision.health.v1","sample_timestamp":$t,"interval":60,"system":{"cpu_percent":null,"memory_percent":null},"storage":{"total":119614.6,"used":31403.2,"free":82090.3},"cameras":{"a":{"camera_fps":5}}}""")
+    @Test fun incompleteHealthNeverErasesFreshStats(){
+        val st=HiveDirectFeed.visionSample(stats(1000),false,1000)
+        val he=HiveDirectFeed.visionSample(health(1001),true,1001)
+        val merged=HiveDirectFeed.mergeVision(st,he,1001)!!
+        assertEquals(42.3,merged.getDouble("cpu_percent"),0.0)
+        assertEquals(59.4,merged.getDouble("ram_percent"),0.0)
+        assertEquals(1,merged.getInt("camera_online"))
+        assertFalse(HiveDirectFeed.mergeVision(st,he,1181)!!.has("cpu_percent"))
+        assertNull(HiveDirectFeed.mergeVision(st,he,1182))
+    }
+    @Test fun brokerReceivesBothTopicsWithoutLosingCpu(){
+        val port=System.getenv("HIVE_TEST_BROKER") ?: return
+        val feed=HiveDirectFeed()
+        val pub=org.eclipse.paho.client.mqttv3.MqttClient("tcp://127.0.0.1:$port","hive-test-publisher",org.eclipse.paho.client.mqttv3.persist.MemoryPersistence())
+        fun await(predicate:()->Boolean){
+            val deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(12)
+            while(System.nanoTime()<deadline){if(predicate())return;Thread.sleep(50)}
+            fail("MQTT condition not reached: "+feed.snapshot())
+        }
+        fun snap()=JSONObject(feed.snapshot())
+        fun sample()=snap().getJSONObject("nodes").getJSONObject("vision").optJSONObject("sample")
+        try{
+            pub.connect()
+            feed.start(HiveDirectFeed.Settings("127.0.0.1",port.toInt(),"","",false,"frigate"))
+            await{snap().getString("connection")=="CONNECTED"}
+            val t=System.currentTimeMillis()/1000
+            pub.publish("frigate/available","online".toByteArray(),1,false)
+            pub.publish("frigate/stats",stats(t).toString().toByteArray(),1,false)
+            await{sample()?.has("cpu_percent")==true}
+            pub.publish("frigate/nexo/health",health(t).toString().toByteArray(),1,false)
+            await{snap().getJSONObject("vision_diag").getLong("health_rx")==1L}
+            assertEquals(42.3,sample()!!.getDouble("cpu_percent"),0.0)
+            assertEquals(59.4,sample()!!.getDouble("ram_percent"),0.0)
+            assertEquals(1,sample()!!.getInt("camera_online"))
+            pub.publish("frigate/available","stopped".toByteArray(),1,false)
+            await{snap().getJSONObject("nodes").getJSONObject("vision").getString("status")=="OFFLINE"}
+            assertNull(sample())
+        }finally{feed.close();if(pub.isConnected)pub.disconnect();pub.close()}
+    }
 }
