@@ -886,7 +886,7 @@ class MainActivity : Activity(), SensorEventListener {
 
     override fun onResume() {
         super.onResume()
-        ClipboardService.sync(applicationContext) // Phone bridge: starts, stops or reconnects it to match the switch
+        // PhoneBox Lite: no phone bridge service.
         if (!hasWeb) return
         resumed = true
         AppUpdate.onPanelResumed() // back from the installer's dialog (#1274)
@@ -1271,10 +1271,7 @@ class MainActivity : Activity(), SensorEventListener {
 
         /** The panel's overview button: opens the phone's own Phone bridge screen. */
         @JavascriptInterface
-        fun openBridge(key: String) {
-            if (!ok(key)) return
-            runOnUiThread { startActivity(Intent(this@MainActivity, BridgeActivity::class.java)) }
-        }
+        fun openBridge(key: String) { /* PhoneBox Lite: unavailable */ }
 
         /**
          * A row of the GitHub widget: opens that pull request in the phone's GitHub app, or its browser without one.
@@ -1357,8 +1354,7 @@ class MainActivity : Activity(), SensorEventListener {
         /** Switches to another paired computer and reloads the panel from it. */
         @JavascriptInterface
         fun selectPc(key: String, id: String) {
-            if (!ok(key) || !PhoneNotificationListener.changeComputer { link.select(id) }) return
-            bridgeFollowsComputer()
+            if (!ok(key) || !link.select(id)) return
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 stream.stop(); if (resumed) stream.start(); if (hasWeb) web.reload()
@@ -1368,8 +1364,7 @@ class MainActivity : Activity(), SensorEventListener {
         @JavascriptInterface
         fun forgetPc(key: String, id: String) {
             if (!ok(key)) return
-            PhoneNotificationListener.changeComputer { link.forget(id); true }
-            bridgeFollowsComputer()
+            link.forget(id)
         }
 
         /**
@@ -1377,7 +1372,7 @@ class MainActivity : Activity(), SensorEventListener {
          * switch): they would stay with the old computer, even a forgotten one, until the service restarted.
          */
         private fun bridgeFollowsComputer() {
-            ClipboardService.sync(applicationContext) // restarts the stream with a new link when the clipboard switch is on
+            // PhoneBox Lite: no bridge service.
         }
 
         /** True when the Wake button can work: the active computer's MACs are known and the phone is on a local network. */
@@ -1420,7 +1415,7 @@ class MainActivity : Activity(), SensorEventListener {
 
         /** Dictation widget: true when the phone has a speech recognizer. */
         @JavascriptInterface
-        fun canListen(key: String): Boolean = ok(key) && dictation.available()
+        fun canListen(key: String): Boolean = false
 
         /**
          * Dictation widget: listens once ([lang] a BCP 47 tag or "") and returns the session's id; results arrive
@@ -1428,7 +1423,7 @@ class MainActivity : Activity(), SensorEventListener {
          */
         @JavascriptInterface
         fun listen(key: String, lang: String, offline: Boolean): Int =
-            if (!ok(key)) 0 else dictation.start(lang.take(20).filter { it.isLetterOrDigit() || it == '-' }, offline)
+            0
 
         @JavascriptInterface
         fun stopListening(key: String, id: Int) { if (ok(key) && id > 0) dictation.stop(id) }
@@ -1455,7 +1450,7 @@ class MainActivity : Activity(), SensorEventListener {
          * callback holding this activity. The download itself runs on the updater's own worker.
          */
         @JavascriptInterface
-        fun updateApp(key: String) { if (ok(key)) runOnUiThread { if (!destroyed) appUpdateLazy.value.start() } }
+        fun updateApp(key: String) { /* Lite updates are installed manually from this fork. */ }
     }
 
     companion object {
