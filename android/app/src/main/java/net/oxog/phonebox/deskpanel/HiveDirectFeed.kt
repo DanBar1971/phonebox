@@ -10,7 +10,7 @@ import javax.net.ssl.SSLSocketFactory
 
 /** Only fixed HIVE telemetry and availability subscriptions. No publish API. */
 internal class HiveDirectFeed {
-    data class Settings(val host:String, val port:Int, val user:String, val password:String, val tls:Boolean)
+    data class Settings(val host:String, val port:Int, val user:String, val password:String, val tls:Boolean, val visionPrefix:String = "alien_vision")
     companion object {
         val nodes = listOf("nexo", "mnemo", "logos", "vision")
         val fields = mapOf("cpu_percent" to 100.0,"ram_percent" to 100.0,"disk_percent" to 100.0,
@@ -18,6 +18,42 @@ internal class HiveDirectFeed {
             "ram_used_gib" to 1000000.0,"ram_total_gib" to 1000000.0,"disk_free_gib" to 1000000.0,
             "disk_total_gib" to 1000000.0,"data_free_gib" to 1000000.0,"uptime_s" to 1000000000.0,
             "battery_percent" to 100.0,"failed_services" to 100000.0,"load_1m" to 100000.0)
+        // Existing Frigate/ALIEN VISION stats report storage in MiB, not bytes.
+        fun visionSample(data:JSONObject, extended:Boolean, now:Long):JSONObject? {
+            if(extended && data.optString("schema")!="nexo.alien_vision.health.v1")return null
+            val service=data.optJSONObject("service")
+            val ts=(if(extended)data.opt("sample_timestamp") else service?.opt("last_updated")) as? Number ?: return null
+            val t=ts.toDouble()
+            val interval=if(extended)data.optDouble("interval",60.0).takeIf{it.isFinite()&&it>0}?:60.0 else 60.0
+            val ttl=(3*interval).coerceIn(180.0,900.0)
+            if(!t.isFinite() || t<now-ttl || t>now+10)return null
+            val system=if(extended)data.optJSONObject("system") else data.optJSONObject("cpu_usages")?.optJSONObject("frigate.full_system")
+            val storage=if(extended)data.optJSONObject("storage") else service?.optJSONObject("storage")?.optJSONObject("/media/frigate/recordings")
+            fun n(o:JSONObject?,k:String,max:Double=1e12):Double?{
+                val v=o?.opt(k)
+                val d=when(v){is Number->v.toDouble();is String->v.toDoubleOrNull();else->null}
+                return d?.takeIf{it.isFinite()&&it>=0&&it<=max}
+            }
+            val safe=JSONObject().put("ts",t).put("ttl",ttl).put("source",if(extended)"vision_health" else "vision_stats")
+            fun put(k:String,v:Double?){if(v!=null)safe.put(k,v)}
+            put("cpu_percent",n(system,if(extended)"cpu_percent" else "cpu",100.0))
+            put("ram_percent",n(system,if(extended)"memory_percent" else "mem",100.0))
+            val total=n(storage,"total");val used=n(storage,"used");val free=n(storage,"free")
+            if(total!=null&&total>0&&used!=null&&used<=total)put("disk_percent",100*used/total)
+            if(total!=null)put("disk_total_gib",total/1024)
+            if(free!=null&&(total==null||free<=total))put("disk_free_gib",free/1024)
+            put("uptime_s",n(if(extended)data else service,"uptime",1e9))
+            // Do not mistake detector/Coral temperatures for CPU temperature.
+            val cams=data.optJSONObject("cameras")
+            if(cams!=null){
+                var count=0;var online=0
+                val keys=cams.keys()
+                while(keys.hasNext()&&count<100){val cam=cams.optJSONObject(keys.next())?:continue;count++;if((n(cam,"camera_fps")?:0.0)>0)online++}
+                safe.put("camera_count",count).put("camera_online",online)
+            }
+            if(listOf("cpu_percent","ram_percent","disk_percent").none{safe.has(it)})return null
+            return safe
+        }
         fun validate(node:String, data:JSONObject, now:Long):JSONObject? {
             if(node !in nodes || data.optString("schema")!="nexo.hive.telemetry.v1" || data.optString("node")!=node) return null
             val ts=(data.opt("ts") as? Number)?.toDouble() ?: return null
@@ -77,6 +113,23 @@ internal class HiveDirectFeed {
                 }
                 override fun deliveryComplete(token:IMqttDeliveryToken?){}
                 override fun messageArrived(topic:String,message:MqttMessage){
+                    if(message.payload.size>262144)return
+                    val visionRoot=s.visionPrefix
+                    if(topic==visionRoot+"/nexo/health" || topic==visionRoot+"/stats" || topic==visionRoot+"/available"){
+                        val raw=message.payload.toString(Charsets.UTF_8)
+                        synchronized(lock){
+                            if(generation!=g)return
+                            if(topic.endsWith("/available")){
+                                if(raw=="offline"||raw=="stopped"){availability["vision"]="offline";samples.remove("vision")}
+                                else if(raw=="online")availability["vision"]="online"
+                            }else{
+                                val v=runCatching{visionSample(JSONObject(raw),topic.endsWith("/nexo/health"),System.currentTimeMillis()/1000)}.getOrNull()?:return
+                                val previous=samples["vision"]
+                                if(previous==null||previous.optDouble("ts")<=v.optDouble("ts"))samples["vision"]=v
+                            }
+                        }
+                        return
+                    }
                     if(message.payload.size>8192)return
                     val parts=topic.split("/")
                     if(parts.size!=4 || parts[0]!="NEXO" || parts[1]!="HIVE" || parts[2] !in nodes)return
@@ -104,9 +157,13 @@ internal class HiveDirectFeed {
             }
             link.connect(options)
             if(!current(g)){dispose(link);client=null;return}
-            val topics=nodes.flatMap{listOf("NEXO/HIVE/$it/telemetry","NEXO/HIVE/$it/availability")}.toTypedArray()
+            val topics=nodes.filter{it!="vision"}.flatMap{listOf("NEXO/HIVE/$it/telemetry","NEXO/HIVE/$it/availability")}.toTypedArray()
             val token=link.subscribeWithResponse(topics,IntArray(topics.size){1})
-            if(token.grantedQos.any{it==128})throw IllegalStateException("Subscription denied")
+            if(token.grantedQos.any{it==128})throw IllegalStateException("HIVE subscription denied")
+            // Existing Vision topics are optional: broker ACL denial must not disconnect the three HIVE nodes.
+            val visionTopics=arrayOf(s.visionPrefix+"/nexo/health",s.visionPrefix+"/stats",s.visionPrefix+"/available")
+            val visionToken=link.subscribeWithResponse(visionTopics,IntArray(visionTopics.size){1})
+            if(visionToken.grantedQos.take(2).all{it==128})synchronized(lock){if(generation==g)availability["vision"]="denied"}
             synchronized(lock){if(generation==g && link.isConnected)state="CONNECTED"}
         }catch(e:Exception){
             dispose(c);client=null
@@ -122,8 +179,9 @@ internal class HiveDirectFeed {
             val status=when{
                 state!="CONNECTED" -> "DISCONNECTED"
                 availability[n]=="offline" -> "OFFLINE"
+                availability[n]=="denied" -> "DENIED"
                 sample==null -> "NO_DATA"
-                sample.optDouble("ts")<now-90 || sample.optDouble("ts")>now+10 -> "STALE"
+                sample.optDouble("ts")<now-sample.optDouble("ttl",90.0) || sample.optDouble("ts")>now+10 -> "STALE"
                 else -> "ONLINE"
             }
             val row=JSONObject().put("status",status)

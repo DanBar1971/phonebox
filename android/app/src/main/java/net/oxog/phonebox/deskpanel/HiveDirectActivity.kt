@@ -20,7 +20,7 @@ class HiveDirectActivity:Activity(){
     private var dialog:AlertDialog?=null
     private val origin="https://appassets.androidplatform.net/assets/www/hive-direct.html"
     private fun config()=HiveDirectFeed.Settings(prefs.getString("host","")?:"",prefs.getInt("port",1883),
-        prefs.getString("user","")?:"",prefs.getString("password","")?:"",prefs.getBoolean("tls",false))
+        prefs.getString("user","")?:"",prefs.getString("password","")?:"",prefs.getBoolean("tls",false),prefs.getString("visionPrefix","alien_vision")?:"alien_vision")
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
@@ -71,6 +71,7 @@ class HiveDirectActivity:Activity(){
         val port=input("Porta",c.port.toString(),InputType.TYPE_CLASS_NUMBER)
         val user=input("Utilizador (apenas leitura)",c.user,InputType.TYPE_CLASS_TEXT)
         val password=input("Palavra-passe",c.password,InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        val vision=input("Prefixo MQTT Vision (alien_vision ou frigate)",c.visionPrefix,InputType.TYPE_CLASS_TEXT)
         val tls=CheckBox(this).apply{text="TLS (certificado válido)";isChecked=c.tls;layout.addView(this)}
         layout.addView(TextView(this).apply{text="Sem TLS, as credenciais circulam sem cifragem. Usa apenas uma rede local de confiança. A configuração fica guardada neste dispositivo."})
         val scroll=ScrollView(this).apply{addView(layout)}
@@ -78,11 +79,12 @@ class HiveDirectActivity:Activity(){
         dialog=d
         d.setOnShowListener{
             d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
-                val h=host.text.toString().trim();val p=port.text.toString().toIntOrNull()
+                val h=host.text.toString().trim();val p=port.text.toString().toIntOrNull();val vp=vision.text.toString().trim()
+                if(!vp.matches(Regex("[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*"))||vp.length>100){vision.error="Prefixo MQTT inválido";return@setOnClickListener}
                 if(!h.matches(Regex("[A-Za-z0-9][A-Za-z0-9.-]{0,252}")) || p==null || p !in 1..65535){
                     host.error="IP IPv4 ou DNS e porta válida";return@setOnClickListener
                 }
-                prefs.edit().putString("host",h).putInt("port",p).putString("user",user.text.toString()).putString("password",password.text.toString()).putBoolean("tls",tls.isChecked).apply()
+                prefs.edit().putString("host",h).putInt("port",p).putString("user",user.text.toString()).putString("password",password.text.toString()).putBoolean("tls",tls.isChecked).putString("visionPrefix",vp).apply()
                 d.dismiss();if(active)feed.start(config())
             }
         }
