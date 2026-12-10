@@ -9,20 +9,20 @@ import android.content.Context
 object BridgePrefs {
     private fun prefs(context: Context) = context.getSharedPreferences("bridge", Context.MODE_PRIVATE)
 
-    fun clipboardEnabled(context: Context): Boolean = prefs(context).getBoolean("clipboard", false)
+    fun clipboardEnabled(context: Context): Boolean = false
 
     fun setClipboardEnabled(context: Context, on: Boolean) {
         prefs(context).edit().putBoolean("clipboard", on).apply()
     }
 
     /** The bridge's pieces (Send to Mac entry points, boot start, notification listener) are switched on: set by a sync with a switch on, cleared by the clean-up. */
-    fun live(context: Context): Boolean = prefs(context).getBoolean("live", false)
+    fun live(context: Context): Boolean = false
 
     fun setLive(context: Context, on: Boolean) {
         prefs(context).edit().putBoolean("live", on).apply()
     }
 
-    fun notificationsEnabled(context: Context): Boolean = prefs(context).getBoolean("notifications", false)
+    fun notificationsEnabled(context: Context): Boolean = false
 
     /** Turning it on for the first time also lists the default dialer and SMS app (and nothing else) as the apps to show. */
     fun setNotificationsEnabled(context: Context, on: Boolean) {
@@ -41,7 +41,7 @@ object BridgePrefs {
      * Show the song the phone itself plays in the panel's Now playing widget (and drive it from there) when the computer plays
      * nothing. Needs the notification listener, so it also keeps that listener enabled. Off until the owner turns it on.
      */
-    fun phoneMediaEnabled(context: Context): Boolean = prefs(context).getBoolean("phoneMedia", false)
+    fun phoneMediaEnabled(context: Context): Boolean = false
 
     fun setPhoneMediaEnabled(context: Context, on: Boolean) {
         prefs(context).edit().putBoolean("phoneMedia", on).apply()
