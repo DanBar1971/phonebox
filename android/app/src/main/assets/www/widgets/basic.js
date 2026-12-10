@@ -2489,3 +2489,64 @@ W.inbox = {
     };
   },
 };
+
+/* ALIEN HIVE: same PhoneBox ring renderer and chart renderer, fed by the existing NEXO/HIVE MQTT JSON. */
+const hiveNodes = {nexo:'NEXO CORE',mnemo:'MNEMO · NAS',logos:'LOGOS · IA',vision:'ALIEN VISION'};
+const hiveFields = [['cpu_percent','CPU','#2dd4bf','%'],['ram_percent','RAM','#a78bfa','%'],['disk_percent','DISK','#84cc16','%'],['cpu_temp_c','TEMP','#fb923c','°C']];
+const hiveHistory = new Map();
+const hiveNumber = v => typeof v === 'number' && Number.isFinite(v) ? v : null;
+W.hive = {
+  needs: ['push','tick'],
+  create(box,{o}) {
+    const node=Object.prototype.hasOwnProperty.call(hiveNodes,o.node)?o.node:'nexo';
+    const key='hive.'+node, detail=o.mode==='detail';
+    const accent=/^#[0-9a-f]{6}$/i.test(o.accent||'')?o.accent:'#2dd4bf';
+    const state=h('span','hive-state','SEM DADOS');
+    const head=h('div','hive-head',h('b','hive-name',o.title||hiveNodes[node]),state);
+    head.style.setProperty('--hive-accent',accent);
+    const gauges=h('div','hive-gauges');
+    const meters=hiveFields.map(([field,label,c,unit])=>{
+      const dial=h('div','g-dial');dial.innerHTML=ringSvg(0);
+      const val=h('div','g-val','—');dial.append(val);
+      const cell=h('div','hive-meter',dial,h('div','g-label',label));
+      cell.style.setProperty('--q',c);gauges.append(cell);
+      return {field,unit,fg:dial.querySelector('.fg'),val};
+    });
+    const footer=h('div','hive-footer');
+    const canvas=detail?h('canvas','hive-history'):null;
+    const legend=detail?h('div','hive-legend','CPU · RAM · DISK · TEMP | histórico da sessão'):null;
+    const details=detail?h('div','hive-details'):null;
+    box.replaceChildren(head,gauges,footer);
+    if(detail)box.append(legend,canvas,details);
+    let history=hiveHistory.get(node);
+    if(!history){history={ts:null,series:hiveFields.map(()=>[])};hiveHistory.set(node,history);}
+    const valText=(d,k,u)=>hiveNumber(d[k])===null?'—':fmtValue(d[k])+u;
+    const render=()=>{
+      const item=D.push[key], d=item?.data;
+      const ts=hiveNumber(d?.ts);
+      const age=ts===null?Infinity:Date.now()/1000-ts;
+      const offline=D.push[key+'.availability']?.data==='offline';
+      const valid=!!d && d.schema==='nexo.hive.telemetry.v1' && d.node===node && age>=-30 && age<=90 && !offline;
+      state.textContent=valid?'ONLINE':offline?'OFFLINE':ts!==null?'STALE':'SEM DADOS';
+      state.style.color=valid?'#2dd4bf':offline?'#f87171':'#fbbf24';
+      meters.forEach(({field,unit,fg,val})=>{
+        const n=valid?hiveNumber(d[field]):null;
+        fg.style.opacity=n===null?'0':'1';
+        fg.setAttribute('stroke-dashoffset',String(2*Math.PI*42*(1-Math.max(0,Math.min(100,n??0))/100)));
+        val.replaceChildren(n===null?'—':fmtValue(n)); if(n!==null)val.append(h('small',null,unit));
+      });
+      footer.textContent=valid?'RAM '+valText(d,'ram_used_gib',' GiB')+' / '+valText(d,'ram_total_gib',' GiB')+'  ·  LIVRE '+valText(d,'disk_free_gib',' GiB'):'A aguardar telemetria MQTT válida';
+      if(valid && history.ts!==ts){
+        if(history.ts!==null && (ts<=history.ts || ts-history.ts>90))history.series.forEach(a=>a.length=0);
+        history.ts=ts;
+        hiveFields.forEach(([k],i)=>{const a=history.series[i],v=hiveNumber(d[k]);if(v===null){a.length=0;return;}a.push(Math.max(0,Math.min(100,v)));if(a.length>60)a.shift();});
+      }
+      if(!valid){history.ts=null;history.series.forEach(a=>a.length=0);}
+      if(detail){
+        chart(canvas,hiveFields.map((f,i)=>({data:history.series[i],color:f[2],max:100})),{grid:true});
+        details.textContent=valid?'SWAP '+valText(d,'swap_percent','%')+'  ·  DATA '+valText(d,'data_free_gib',' GiB livres')+'  ·  UPTIME '+(hiveNumber(d.uptime_s)===null?'—':fmtDur(d.uptime_s))+'  ·  SERVIÇOS COM FALHA '+valText(d,'failed_services',''):'Sem dados atuais';
+      }
+    };
+    return {update:render};
+  }
+};

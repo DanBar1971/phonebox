@@ -1,0 +1,77 @@
+name: ALIEN NEXO Control Deck
+on:
+  push:
+    branches: [alien-nexo-control-deck]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - name: Build and test Android
+        working-directory: android
+        env:
+          JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug testDebugUnitTest --no-daemon --console=plain
+      - name: Verify APK
+        run: |
+          mkdir -p dist
+          cp android/app/build/outputs/apk/debug/app-debug.apk dist/ALIEN-NEXO-Control-Deck-0.1.0.apk
+          tools_dir="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          "$tools_dir/apksigner" verify --verbose dist/*.apk
+          "$tools_dir/aapt" dump permissions dist/*.apk | tee dist/permissions.txt
+          "$tools_dir/aapt" dump xmltree dist/*.apk AndroidManifest.xml > dist/manifest.txt
+          if grep -E 'READ_CONTACTS|RECORD_AUDIO|BIND_NOTIFICATION_LISTENER_SERVICE|REQUEST_INSTALL_PACKAGES|READ_SMS|RECEIVE_SMS|READ_CALL_LOG|BIND_ACCESSIBILITY_SERVICE' dist/manifest.txt; then exit 1; fi
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ALIEN-NEXO-Control-Deck-Android-0.1.0
+          path: dist/
+  linux:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        rid: [linux-x64, linux-arm64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: 10.0.x
+      - name: Validate HIVE layout and JavaScript
+        run: |
+          node --input-type=module --check < android/app/src/main/assets/www/widgets/basic.js
+          python3 tools/test-alien-hive.py
+          bash -n hive/install-linux.sh
+      - name: Build Linux agent
+        run: dotnet publish agent/PhoneBox.Agent -c Release -f net10.0 -r ${{ matrix.rid }} --self-contained true -p:PublishSingleFile=true -o out --nologo
+      - name: Smoke test
+        if: matrix.rid == 'linux-x64'
+        run: |
+          chmod +x out/PhoneBoxAgent
+          out/PhoneBoxAgent > agent.log 2>&1 &
+          trap 'kill $! 2>/dev/null || true' EXIT
+          for i in $(seq 1 40); do curl -sf http://127.0.0.1:8765/api/state > state.json && break; sleep 1; done
+          test -s state.json
+          python3 -c 'import json; assert json.load(open("state.json"))["pc"]'
+          curl -fsS -X POST http://127.0.0.1:8765/api/push/hive.nexo -H 'Content-Type: application/json' -d '{"schema":"nexo.hive.telemetry.v1","node":"nexo","cpu_percent":12}'
+          curl -fsS http://127.0.0.1:8765/api/push | grep -q 'hive.nexo'
+      - name: Package
+        run: |
+          mkdir -p dist
+          cp hive/install-linux.sh hive/README.md LICENSE out/
+          chmod +x out/install-linux.sh out/PhoneBoxAgent
+          tar -czf dist/ALIEN-NEXO-Control-Deck-0.1.0-${{ matrix.rid }}.tar.gz -C out .
+          (cd dist && sha256sum *.tar.gz > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ALIEN-NEXO-Control-Deck-0.1.0-${{ matrix.rid }}
+          path: dist/

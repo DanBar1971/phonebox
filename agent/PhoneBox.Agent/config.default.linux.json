@@ -29,7 +29,7 @@
   "bridge": { "clipboard": false, "notifications": false, "copyCodes": false },
 
   // Ping target for the ping metric and the "ping high" rule, every 5 s (empty = off)
-  "ping": { "host": "1.1.1.1", "adapters": [] },
+  "ping": { "host": "", "adapters": [] },
   // Discord widget: talks to the Discord desktop app on this computer. Create an application at discord.com/developers/applications, add the redirect http://127.0.0.1, and enter its client ID and secret (see docs/DISCORD.md). "allowControl" lets shortcuts and custom widgets mute, deafen, leave and join without a Discord widget (off by default). screenShare (off by default) lets the phone start and stop screen shares; it asks Discord for the rpc.screenshare scopes, so Discord asks you to approve PhoneBox again
   "discord": { "enabled": false, "clientId": null, "clientSecret": null, "allowControl": false, "screenShare": false, "chat": false },
   // Cursor agent chats on the AI sessions widget (off by default). Windows: "watchWsl" also reads the chats of projects opened over Remote - WSL, in the running distros (off by default). "phoneApprovals" sends the commands and MCP tool calls of the Cursor agent to the phone for Allow / Deny (needs the hook from Settings › General; off by default)
@@ -113,15 +113,16 @@
   // the Computer time widget. The time stops after "idleMin" minutes without the keyboard or the mouse (1 to 60). "ignore":
   // apps never recorded, such as "chrome" or "Google Chrome". Kept on this computer for 30 days.
   "computerTime": { "enabled": false, "idleMin": 5, "ignore": [] },
-  "mqtt": { "enabled": false, "host": null, "port": 1883, "transport": "tcp", "webSocketPath": "/mqtt", "tls": false, "caFile": null, "pinnedFingerprint": null, "clientId": null, "username": null, "keepAliveSec": 60, "cleanSession": true, "willTopic": null, "willPayload": null, "willQos": 0, "willRetain": false, "subscriptions": [], "actions": [] },
+  "mqtt": { "enabled": false, "host": null, "port": 1883, "transport": "tcp", "webSocketPath": "/mqtt", "tls": false, "caFile": null, "pinnedFingerprint": null, "clientId": null, "username": null, "keepAliveSec": 60, "cleanSession": true, "willTopic": null, "willPayload": null, "willQos": 0, "willRetain": false, "subscriptions": [{"topic":"NEXO/HIVE/nexo/telemetry","key":"hive.nexo"},{"topic":"NEXO/HIVE/nexo/availability","key":"hive.nexo.availability"},{"topic":"NEXO/HIVE/mnemo/telemetry","key":"hive.mnemo"},{"topic":"NEXO/HIVE/mnemo/availability","key":"hive.mnemo.availability"},{"topic":"NEXO/HIVE/logos/telemetry","key":"hive.logos"},{"topic":"NEXO/HIVE/logos/availability","key":"hive.logos.availability"},{"topic":"NEXO/HIVE/vision/telemetry","key":"hive.vision"},{"topic":"NEXO/HIVE/vision/availability","key":"hive.vision.availability"}], "actions": [] },
 
   // Night mode: between these times the screen dims and only the clock stays. Tap to wake it for 30 s.
   // torch: a flashlight icon on the night screen (off, flash or screen), turned off after torchMin minutes (1, 5 or 15).
-  "night": { "enabled": true, "start": "00:30", "end": "07:30", "brightness": 0.02, "torch": "off", "torchMin": 5 },
+  "night": { "enabled": false, "start": "00:30", "end": "07:30", "brightness": 0.02, "torch": "off", "torchMin": 5 },
 
   // Clock seconds, return to the first page after N idle seconds (0 = never), vibrate on session events, a message when a session finishes,
   // switch pages with the phone's volume keys
-  "display": { "eInk": false, "noShadows": false, "widgetFill": 100, "showSeconds": true, "weekStart": "monday", "idleReturnSec": 90, "vibrate": true, "finishVibrationPattern": "default", "finishVibrationStrength": "default", "finishToast": true, "finishToastSec": 3, "finishSound": false, "approvalSound": false, "notifySound": false, "finishTone": "rising", "approvalTone": "beeps", "notifyTone": "beeps", "finishSoundVolume": 70, "volumeKeys": true, "pixelShift": false, "pixelShiftDistance": 2, "controlsTop": false, "controlsSide": "none", "tabletRows": false, "pageBar": "dots", "pageBarSide": "bottom", "idleDimMin": 0, "nightWhenUnreachable": false, "unreachableNightDelayMin": 5, "wakeOnUnlock": false, "lockPhoneWithShortcut": false, "language": "auto", "wallpaper": { "dim": 45, "blur": 0 }, "standby": "off", "standbyGraceSec": 30, "rotationEnabled": false, "rotationSec": 15, "rotationPages": null },
+  "updates": { "auto": false, "repo": "DanBar1971/phonebox" },
+  "display": { "theme": "terminal", "eInk": false, "noShadows": false, "widgetFill": 100, "showSeconds": true, "weekStart": "monday", "idleReturnSec": 90, "vibrate": true, "finishVibrationPattern": "default", "finishVibrationStrength": "default", "finishToast": true, "finishToastSec": 3, "finishSound": false, "approvalSound": false, "notifySound": false, "finishTone": "rising", "approvalTone": "beeps", "notifyTone": "beeps", "finishSoundVolume": 70, "volumeKeys": true, "pixelShift": false, "pixelShiftDistance": 2, "controlsTop": false, "controlsSide": "none", "tabletRows": false, "pageBar": "dots", "pageBarSide": "bottom", "idleDimMin": 0, "nightWhenUnreachable": false, "unreachableNightDelayMin": 5, "wakeOnUnlock": false, "lockPhoneWithShortcut": false, "language": "auto", "wallpaper": { "dim": 45, "blur": 0 }, "standby": "off", "standbyGraceSec": 30, "rotationEnabled": false, "rotationSec": 15, "rotationPages": null },
 
   // Plex music control (Caldera Amp or another Plex Companion player): the server address and token, and the player address.
   // None of these go to the phone; the token is sent only to the server, never to the player.
@@ -141,16 +142,28 @@
   // music, clock, focus, world, dashboard, devops, feeds, ambient, markets, daily, status, calm) and is replaced by
   // its widgets on the first save.
   "pages": [
-    { "template": "home" },
-    { "template": "ai" },
-    { "template": "work" },
-    { "template": "system" },
-    { "template": "procs" },
-    { "template": "deck" },
-    { "template": "music" },
-    { "template": "focus", "enabled": false },
-    { "template": "world", "enabled": false }
-  ],
+  {
+    "template": "alien-hive"
+  },
+  {
+    "template": "hive-nexo"
+  },
+  {
+    "template": "hive-mnemo"
+  },
+  {
+    "template": "hive-logos"
+  },
+  {
+    "template": "hive-vision"
+  },
+  {
+    "template": "system"
+  },
+  {
+    "template": "deck"
+  }
+],
 
   // Shortcut keys. The phone only sends the "id"; commands live in this file only.
   // cmd: a program, a URL, or builtin:lock | builtin:monitor-off | builtin:mute
