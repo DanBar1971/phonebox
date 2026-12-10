@@ -53,7 +53,7 @@ jobs:
           cp android/app/build/outputs/apk/release/app-release.apk dist/ALIEN-HIVE-DIRECT-0.2.3.apk
           tools_dir="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
           "$tools_dir/apksigner" verify --verbose --print-certs dist/*.apk | tee dist/signature.txt
-          actual="$(sed -nE 's/^(Signer #[0-9]+|V[0-9.]+ Signer( #[0-9]+)?) certificate SHA-256 digest: ([[:xdigit:]]{64})[[:space:]]*$/\3/p' dist/signature.txt | tr '[:upper:]' '[:lower:]' | sort -u)"
+          actual="$(sed -nE 's/^(Signer #[0-9]+|V[0-9.]+ Signer( #[0-9]+)?):? certificate SHA-256 digest: ([[:xdigit:]]{64})[[:space:]]*$/\3/p' dist/signature.txt | tr '[:upper:]' '[:lower:]' | sort -u)"
           [[ "$actual" == "9b7dba60fb7c84ebb4cf94d4c5a1221e31474cc4fbd0293bcf60bf2ef76647c0" ]] || { echo "::error::Unexpected release certificate; APK will not be published."; exit 1; }
           "$tools_dir/aapt" dump permissions dist/*.apk | tee dist/permissions.txt
           "$tools_dir/aapt" dump xmltree dist/*.apk AndroidManifest.xml > dist/manifest.txt
