@@ -20,7 +20,7 @@ class HiveDirectActivity:Activity(){
     private var dialog:AlertDialog?=null
     private val origin="https://appassets.androidplatform.net/assets/www/hive-direct.html"
     private fun config()=HiveDirectFeed.Settings(prefs.getString("host","")?:"",prefs.getInt("port",1883),
-        prefs.getString("user","")?:"",prefs.getString("password","")?:"",prefs.getBoolean("tls",false),prefs.getString("visionPrefix","alien_vision")?:"alien_vision")
+        prefs.getString("user","")?:"",prefs.getString("password","")?:"",prefs.getBoolean("tls",false),prefs.getString("visionPrefix","frigate")?:"frigate")
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
@@ -71,7 +71,7 @@ class HiveDirectActivity:Activity(){
         val port=input("Porta",c.port.toString(),InputType.TYPE_CLASS_NUMBER)
         val user=input("Utilizador (apenas leitura)",c.user,InputType.TYPE_CLASS_TEXT)
         val password=input("Palavra-passe",c.password,InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
-        val vision=input("Prefixo MQTT Vision (alien_vision ou frigate)",c.visionPrefix,InputType.TYPE_CLASS_TEXT)
+        val vision=input("Prefixo MQTT Vision (frigate no Dell)",c.visionPrefix,InputType.TYPE_CLASS_TEXT)
         val tls=CheckBox(this).apply{text="TLS (certificado válido)";isChecked=c.tls;layout.addView(this)}
         layout.addView(TextView(this).apply{text="Sem TLS, as credenciais circulam sem cifragem. Usa apenas uma rede local de confiança. A configuração fica guardada neste dispositivo."})
         val scroll=ScrollView(this).apply{addView(layout)}

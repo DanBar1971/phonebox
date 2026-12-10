@@ -24,4 +24,12 @@ class HiveDirectFeedTest {
         assertEquals(31.2,v.getDouble("ram_percent"),0.0)
         assertEquals(50.0,v.getDouble("disk_percent"),0.0)
     }
+    @Test fun liveDellStatsFixture(){
+        val d=JSONObject("""{"service":{"uptime":12799,"last_updated":1796919478,"storage":{"/media/frigate/recordings":{"total":119614.6,"used":31403.2,"free":82090.3}}},"cpu_usages":{"frigate.full_system":{"cpu":"42.3","mem":"59.4"}}}""")
+        val v=HiveDirectFeed.visionSample(d,false,1796919479)!!
+        assertEquals(42.3,v.getDouble("cpu_percent"),0.0)
+        assertEquals(59.4,v.getDouble("ram_percent"),0.0)
+        assertEquals(26.25,v.getDouble("disk_percent"),0.02)
+        assertEquals(80.1663,v.getDouble("disk_free_gib"),0.001)
+    }
 }

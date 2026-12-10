@@ -4,3 +4,6 @@ Install, tap MQTT, enter existing Mosquitto address, port, read-only user and pa
 
 ## 0.2.1 — Existing Vision MQTT
 No Vision update required. Subscribe to alien_vision/nexo/health, alien_vision/stats and alien_vision/available (prefix configurable; use frigate only if compatibility mode). Read-only ACL must permit these topics. Recording storage MiB converted to GiB; CPU temperature and RAM capacity are not provided by these messages, so not fabricated. Vision freshness 180–900 seconds depending on interval. Fixed overlapping gauge labels on short landscape screens.
+
+## 0.2.2 — Vision diagnostics
+New installations default to the confirmed Dell prefix `frigate`; existing user settings are preserved. Vision details show broker address, prefix, MQTT SUBACK, received/accepted/rejected counters and most recent topic/rejection reason (never credentials or raw messages). The Dell stats fixture was taken from an actual MQTT subscription. No changes to Vision or Mosquitto. If the broker silently filters a client due to ACLs, subscription acknowledgement alone cannot prove access.

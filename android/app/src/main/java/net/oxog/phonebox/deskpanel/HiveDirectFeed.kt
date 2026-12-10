@@ -10,7 +10,7 @@ import javax.net.ssl.SSLSocketFactory
 
 /** Only fixed HIVE telemetry and availability subscriptions. No publish API. */
 internal class HiveDirectFeed {
-    data class Settings(val host:String, val port:Int, val user:String, val password:String, val tls:Boolean, val visionPrefix:String = "alien_vision")
+    data class Settings(val host:String, val port:Int, val user:String, val password:String, val tls:Boolean, val visionPrefix:String = "frigate")
     companion object {
         val nodes = listOf("nexo", "mnemo", "logos", "vision")
         val fields = mapOf("cpu_percent" to 100.0,"ram_percent" to 100.0,"disk_percent" to 100.0,
@@ -72,6 +72,21 @@ internal class HiveDirectFeed {
     private var generation=0L
     private var client:MqttClient?=null
     private var state="NOT_CONFIGURED"
+    private var visionRoot="frigate"
+    private var broker=""
+    private var visionGrants=""
+    private var visionReceived=0L
+    private var visionAccepted=0L
+    private var visionRejected=0L
+    private var visionLastTopic=""
+    private var visionLastBytes=0
+    private var visionLastReason=""
+    private var visionLastReceived=0L
+    private fun resetVision(s:Settings){
+        visionRoot=s.visionPrefix;broker=s.host+":"+s.port
+        visionGrants="";visionReceived=0;visionAccepted=0;visionRejected=0
+        visionLastTopic="";visionLastBytes=0;visionLastReason="";visionLastReceived=0
+    }
     private val samples=mutableMapOf<String,JSONObject>()
     private val availability=mutableMapOf<String,String>()
     private fun current(g:Long)=synchronized(lock){generation==g}
@@ -81,7 +96,7 @@ internal class HiveDirectFeed {
         runCatching { c.close(true) }
     }
     fun start(s:Settings) {
-        val g=synchronized(lock){generation++;state=if(s.host.isBlank()) "NOT_CONFIGURED" else "CONNECTING";samples.clear();availability.clear();generation}
+        val g=synchronized(lock){generation++;state=if(s.host.isBlank()) "NOT_CONFIGURED" else "CONNECTING";samples.clear();availability.clear();resetVision(s);generation}
         worker.execute {
             dispose(client);client=null
             if(s.host.isNotBlank() && current(g)) connect(s,g,2)
@@ -99,7 +114,7 @@ internal class HiveDirectFeed {
     private fun connect(s:Settings,g:Long,delay:Int){
         if(!current(g))return
         dispose(client);client=null
-        synchronized(lock){if(generation!=g)return;state="CONNECTING";samples.clear();availability.clear()}
+        synchronized(lock){if(generation!=g)return;state="CONNECTING";samples.clear();availability.clear();resetVision(s)}
         var c:MqttClient?=null
         try{
             val uri=(if(s.tls)"ssl://" else "tcp://")+s.host+":"+s.port
@@ -113,17 +128,30 @@ internal class HiveDirectFeed {
                 }
                 override fun deliveryComplete(token:IMqttDeliveryToken?){}
                 override fun messageArrived(topic:String,message:MqttMessage){
-                    if(message.payload.size>262144)return
                     val visionRoot=s.visionPrefix
                     if(topic==visionRoot+"/nexo/health" || topic==visionRoot+"/stats" || topic==visionRoot+"/available"){
-                        val raw=message.payload.toString(Charsets.UTF_8)
                         synchronized(lock){
                             if(generation!=g)return
+                            visionReceived++;visionLastTopic=topic;visionLastBytes=message.payload.size;visionLastReceived=System.currentTimeMillis()/1000
+                            if(message.payload.size>262144){visionRejected++;visionLastReason="Mensagem demasiado grande";return}
+                            val raw=message.payload.toString(Charsets.UTF_8)
                             if(topic.endsWith("/available")){
                                 if(raw=="offline"||raw=="stopped"){availability["vision"]="offline";samples.remove("vision")}
                                 else if(raw=="online")availability["vision"]="online"
+                                visionLastReason="Disponibilidade: "+(availability["vision"]?:"desconhecida")
                             }else{
-                                val v=runCatching{visionSample(JSONObject(raw),topic.endsWith("/nexo/health"),System.currentTimeMillis()/1000)}.getOrNull()?:return
+                                val obj=runCatching{JSONObject(raw)}.getOrNull()
+                                if(obj==null){visionRejected++;visionLastReason="JSON inválido";return}
+                                val now=System.currentTimeMillis()/1000
+                                val extended=topic.endsWith("/nexo/health")
+                                val v=runCatching{visionSample(obj,extended,now)}.getOrNull()
+                                if(v==null){
+                                    visionRejected++
+                                    val stamp=if(extended)obj.optDouble("sample_timestamp") else obj.optJSONObject("service")?.optDouble("last_updated")?:Double.NaN
+                                    visionLastReason=if(stamp.isFinite())"Amostra inválida; idade "+(now-stamp).toLong()+"s" else "Timestamp ausente"
+                                    return
+                                }
+                                visionAccepted++;visionLastReason="Telemetria válida"
                                 val previous=samples["vision"]
                                 if(previous==null||previous.optDouble("ts")<=v.optDouble("ts"))samples["vision"]=v
                             }
@@ -163,7 +191,10 @@ internal class HiveDirectFeed {
             // Existing Vision topics are optional: broker ACL denial must not disconnect the three HIVE nodes.
             val visionTopics=arrayOf(s.visionPrefix+"/nexo/health",s.visionPrefix+"/stats",s.visionPrefix+"/available")
             val visionToken=link.subscribeWithResponse(visionTopics,IntArray(visionTopics.size){1})
-            if(visionToken.grantedQos.take(2).all{it==128})synchronized(lock){if(generation==g)availability["vision"]="denied"}
+            synchronized(lock){if(generation==g){
+                visionGrants=visionToken.grantedQos.joinToString(",")
+                if(visionToken.grantedQos.take(2).all{it==128})availability["vision"]="denied"
+            }}
             synchronized(lock){if(generation==g && link.isConnected)state="CONNECTED"}
         }catch(e:Exception){
             dispose(c);client=null
@@ -188,6 +219,10 @@ internal class HiveDirectFeed {
             if(status=="ONLINE")row.put("sample",sample)
             out.put(n,row)
         }
-        JSONObject().put("connection",state).put("nodes",out).toString()
+        JSONObject().put("connection",state).put("nodes",out).put("vision_diag",JSONObject()
+            .put("broker",broker).put("prefix",visionRoot).put("suback",visionGrants)
+            .put("received",visionReceived).put("accepted",visionAccepted).put("rejected",visionRejected)
+            .put("last_topic",visionLastTopic).put("last_bytes",visionLastBytes).put("last_reason",visionLastReason)
+            .put("last_age",if(visionLastReceived>0)now-visionLastReceived else JSONObject.NULL)).toString()
     }
 }
