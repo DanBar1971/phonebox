@@ -39,6 +39,7 @@ jobs:
   linux:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         rid: [linux-x64, linux-arm64]
     steps:
@@ -59,8 +60,9 @@ jobs:
           chmod +x out/PhoneBoxAgent
           out/PhoneBoxAgent > agent.log 2>&1 &
           trap 'kill $! 2>/dev/null || true' EXIT
-          for i in $(seq 1 40); do curl -sf http://127.0.0.1:8765/api/state > state.json && break; sleep 1; done
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8765/api/state > state.json && python3 -c 'import json; assert json.load(open("state.json"))["pc"]' 2>/dev/null && break; sleep 1; done
           test -s state.json
+          cat agent.log
           python3 -c 'import json; assert json.load(open("state.json"))["pc"]'
           curl -fsS -X POST http://127.0.0.1:8765/api/push/hive.nexo -H 'Content-Type: application/json' -d '{"schema":"nexo.hive.telemetry.v1","node":"nexo","cpu_percent":12}'
           curl -fsS http://127.0.0.1:8765/api/push | grep -q 'hive.nexo'
