@@ -2544,7 +2544,7 @@ W.hive = {
       if(!valid){history.ts=null;history.series.forEach(a=>a.length=0);}
       if(detail){
         chart(canvas,hiveFields.map((f,i)=>({data:history.series[i],color:f[2],max:100})),{grid:true});
-        details.textContent=valid?'SWAP '+valText(d,'swap_percent','%')+'  ·  DATA '+valText(d,'data_free_gib',' GiB livres')+'  ·  UPTIME '+(hiveNumber(d.uptime_s)===null?'—':fmtDur(d.uptime_s))+'  ·  SERVIÇOS COM FALHA '+valText(d,'failed_services',''):'Sem dados atuais';
+        details.textContent=valid?'SWAP '+valText(d,'swap_percent','%')+'  ·  DATA '+valText(d,'data_free_gib',' GiB livres')+'  ·  UPTIME '+(hiveNumber(d.uptime_s)===null?'—':fmtDur(d.uptime_s*1000))+'  ·  SERVIÇOS COM FALHA '+valText(d,'failed_services',''):'Sem dados atuais';
       }
     };
     return {update:render};
