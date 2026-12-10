@@ -1,120 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
-
-    <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- Wake button only: names the Wi-Fi network so that the Wake-on-LAN packet cannot leave through mobile data -->
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- Next alarm widget only: opens the Clock app's screen for a new alarm (a normal permission, never asked) -->
-    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
-    <!-- Android 11+: the speech recognizer has to be visible to the app (Dictation widget) -->
-    <queries>
-        <!-- the apps that can be switched on for the Mac (launchable apps only; no all-packages permission) -->
-        <intent>
-            <action android:name="android.intent.action.MAIN" />
-            <category android:name="android.intent.category.LAUNCHER" />
-        </intent>
-        <intent>
-            <action android:name="android.speech.RecognitionService" />
-        </intent>
-    </queries>
-
-    <!-- No backup or transfer: the app's data holds the keys to the paired computers. allowBackup covers cloud backup;
-         from Android 12 a device-to-device transfer ignores it, so the rules leave everything out as well. -->
-    <application
-        android:allowBackup="false"
-        android:dataExtractionRules="@xml/data_extraction_rules"
-        android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher"
-        android:label="ALIEN NEXO Control Deck"
-        android:networkSecurityConfig="@xml/network_security_config"
-        android:supportsRtl="true"
-        android:localeConfig="@xml/locales_config"
-        android:theme="@style/Theme.DeskPanel"
-        tools:targetApi="s">
-
-        <!-- The USB key (UsbKey.kt) for the computer's "adb shell content query". DUMP is held by the adb shell and can't
-             be granted to an installed app, so no other app on the phone can read it. -->
-        <provider
-            android:name=".UsbKeyProvider"
-            android:authorities="net.oxog.phonebox.deskpanel.usb"
-            android:exported="true"
-            android:readPermission="android.permission.DUMP"
-            android:writePermission="android.permission.DUMP" />
-
-        <activity
-            android:name=".MainActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
-            android:exported="true"
-            android:launchMode="singleTask"
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <application android:allowBackup="false" android:label="ALIEN HIVE DIRECT"
+        android:icon="@mipmap/ic_launcher" android:theme="@style/Theme.DeskPanel"
+        android:supportsRtl="true" android:usesCleartextTraffic="true">
+        <activity android:name=".HiveDirectActivity" android:exported="true"
+            android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize"
             android:screenOrientation="sensorLandscape">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-            <!-- Pairing without USB: the QR code on the computer's settings page. Android 12+ opens unverified https
-                 links in the browser; that page then offers phonebox://pair (the second filter). -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="ersinkoc.github.io" android:pathPrefix="/phonebox/pair" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="phonebox" android:host="pair" />
-            </intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
-
-        <!-- Settings › Display › "Use as the phone's home screen": enabled by the app itself (off by default). As the home
-             app the panel starts after a reboot and the Home button returns to it; no root needed. -->
-        <activity-alias
-            android:name=".HomeAlias"
-            android:enabled="false"
-            android:exported="true"
-            android:targetActivity=".MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.HOME" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </activity-alias>
-
-        <!-- Lite: removed BridgeActivity -->
-
-        <!-- Lite: removed BridgeTilePreferences -->
-
-        <!-- Lite: removed SendToMacActivity -->
-
-        <!-- Lite: removed ReadClipboardActivity -->
-
-        <!-- Lite: removed SendClipboardTile -->
-
-        <!-- Lite: removed ClipboardService -->
-
-        <!-- Lite: removed PhoneNotificationListener -->
-
-        <!-- Lite: removed AppUpdate$Receiver -->
-
-        <!-- Lite: removed BridgeBootReceiver -->
-
-        <!-- Quick Settings tile (Edit tiles › PhoneBox): opens the panel. Tiles exist from Android 7.0; below that the
-             service is disabled (values/bools.xml vs values-v24). -->
-        <service
-            android:name=".PanelTile"
-            android:enabled="@bool/quick_settings_tile"
-            android:exported="true"
-            android:icon="@drawable/ic_tile"
-            android:label="ALIEN NEXO"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
-            tools:targetApi="n">
-            <intent-filter>
-                <action android:name="android.service.quicksettings.action.QS_TILE" />
-            </intent-filter>
-            <meta-data android:name="android.service.quicksettings.ACTIVE_TILE" android:value="false" />
-        </service>
+        <activity android:name=".MainActivity" android:exported="false"/>
     </application>
 </manifest>

@@ -1,0 +1,40 @@
+name: ALIEN HIVE DIRECT APK
+on:
+  push:
+    branches: [hive-direct]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - name: Check dashboard syntax
+        run: node --check android/app/src/main/assets/www/hive-direct.js
+      - name: Compile and test
+        working-directory: android
+        env:
+          JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug testDebugUnitTest --no-daemon --console=plain
+      - name: Verify APK manifest and signature
+        run: |
+          mkdir -p dist
+          cp android/app/build/outputs/apk/debug/app-debug.apk dist/ALIEN-HIVE-DIRECT-0.2.0.apk
+          tools_dir="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          "$tools_dir/apksigner" verify --verbose dist/*.apk
+          "$tools_dir/aapt" dump permissions dist/*.apk | tee dist/permissions.txt
+          "$tools_dir/aapt" dump xmltree dist/*.apk AndroidManifest.xml > dist/manifest.txt
+          if grep -E 'READ_CONTACTS|RECORD_AUDIO|BIND_NOTIFICATION_LISTENER_SERVICE|REQUEST_INSTALL_PACKAGES|READ_SMS|RECEIVE_SMS|READ_CALL_LOG|BIND_ACCESSIBILITY_SERVICE' dist/manifest.txt; then exit 1; fi
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ALIEN-HIVE-DIRECT-0.2.0
+          path: dist/
