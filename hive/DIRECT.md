@@ -13,3 +13,6 @@ The package name remains `pt.alien.nexo.hivedirect`. Set repository Actions secr
 
 ## 0.2.4 — Independent Vision telemetry sources
 Raw stats and health are stored independently and merged only while fresh. Missing/null fields in health cannot erase CPU/RAM from raw stats. Overview distinguishes initial publication wait from missing data; detailed counters distinguish stats and health. CI tests both the real Dell fixture and actual local Mosquitto MQTT delivery through the Android JVM feed. No changes to server or broker on site. Existing permanent signing retained.
+
+## 0.2.5 — Clock and automatic screen rotation
+PhoneBox-style local digital clock with seconds and Portuguese date on the left of the HIVE overview; CPU/RAM/DISK cards, with camera count in the Vision footer. Actual temperature remains on the three individual node detail pages, not on the overview. Vision detail substitutes active cameras for unavailable CPU temperature. Rotation cycles HIVE, NEXO, MNEMO, LOGOS, VISION, default 60 seconds; configure 0 (off) or 10–3600 seconds in MQTT settings. Manual page selection resets the timer; settings dialog pauses rotation; changing only the rotation interval does not reconnect MQTT. Rotation mitigates static-screen wear but does not prevent burn-in. Same permanent signing key and existing MQTT settings.
