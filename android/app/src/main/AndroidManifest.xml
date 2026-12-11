@@ -2,12 +2,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
-    <application android:allowBackup="false" android:label="ALIEN HIVE DIRECT"
+    <application android:allowBackup="false" android:label="FailSave Monitor"
         android:icon="@mipmap/ic_launcher" android:theme="@style/Theme.DeskPanel"
         android:supportsRtl="true" android:usesCleartextTraffic="true">
-        <activity android:name=".HiveDirectActivity" android:exported="true"
+        <activity android:name=".FailSaveMonitorActivity" android:exported="true"
             android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize"
-            android:screenOrientation="sensorLandscape">
+            android:screenOrientation="fullSensor">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
         <activity android:name=".MainActivity" android:exported="false"/>
