@@ -2,7 +2,10 @@ package net.oxog.phonebox.deskpanel
 
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.app.AlertDialog
+import android.app.Dialog
+import android.graphics.Color
+import android.view.Gravity
+import android.view.ViewGroup
 import android.os.Bundle
 import android.text.InputType
 import android.view.View
@@ -18,10 +21,10 @@ class HiveDirectActivity:Activity(){
     private val prefs by lazy{getSharedPreferences("hive-direct",MODE_PRIVATE)}
     private var active=false
     @Volatile private var settingsOpen=false
-    private var dialog:AlertDialog?=null
+    private var dialog:Dialog?=null
     private val origin="https://appassets.androidplatform.net/assets/www/hive-direct.html"
     private fun config()=HiveDirectFeed.Settings(prefs.getString("host","")?:"",prefs.getInt("port",1883),
-        prefs.getString("user","")?:"",prefs.getString("password","")?:"",prefs.getBoolean("tls",false),prefs.getString("visionPrefix","frigate")?:"frigate")
+        prefs.getString("user","")?:"",prefs.getString("password","")?:"",prefs.getBoolean("tls",false),prefs.getString("visionPrefix","frigate")?:"frigate",prefs.getString("energyRoot",HiveDirectFeed.DEFAULT_ENERGY_ROOT)?:HiveDirectFeed.DEFAULT_ENERGY_ROOT,HiveDirectFeed.energyPlaces.keys.mapNotNull{place->prefs.getString("energyTopic_$place",null)?.takeIf{it.isNotBlank()}?.let{place to it}}.toMap())
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
@@ -65,37 +68,74 @@ class HiveDirectActivity:Activity(){
     private fun showSettings(){
         if(dialog?.isShowing==true)return
         val c=config()
-        val layout=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(24,8,24,8)}
-        fun input(label:String,value:String,type:Int):EditText{
-            layout.addView(TextView(this).apply{text=label})
-            return EditText(this).apply{inputType=type;setSingleLine(true);setText(value);layout.addView(this)}
+        fun dp(n:Int)=(n*resources.displayMetrics.density+0.5f).toInt()
+        val d=Dialog(this,android.R.style.Theme_Material_NoActionBar_Fullscreen)
+        dialog=d;settingsOpen=true
+        val root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setBackgroundColor(Color.rgb(10,16,23));setPadding(dp(12),dp(6),dp(12),dp(6))}
+        fun title(t:String,size:Float)=TextView(this).apply{text=t;textSize=size;setTextColor(Color.rgb(64,239,160));setPadding(0,0,0,dp(3))}
+        root.addView(title("ALIEN HIVE · CONFIGURAÇÃO",18f))
+        val row=LinearLayout(this).apply{orientation=if(resources.configuration.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE)LinearLayout.HORIZONTAL else LinearLayout.VERTICAL}
+        val scroll=ScrollView(this).apply{isFillViewport=true;isVerticalScrollBarEnabled=false;addView(row)}
+        root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+        fun column(label:String):LinearLayout{
+            val p=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(7),dp(2),dp(7),dp(2));addView(title(label,13f))}
+            if(row.orientation==LinearLayout.HORIZONTAL)row.addView(p,LinearLayout.LayoutParams(0,-2,1f)) else row.addView(p,LinearLayout.LayoutParams(-1,-2))
+            return p
         }
-        val host=input("Broker MQTT (IP ou DNS)",c.host,InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
-        val port=input("Porta",c.port.toString(),InputType.TYPE_CLASS_NUMBER)
-        val user=input("Utilizador (apenas leitura)",c.user,InputType.TYPE_CLASS_TEXT)
-        val password=input("Palavra-passe",c.password,InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
-        val vision=input("Prefixo MQTT Vision (frigate no Dell)",c.visionPrefix,InputType.TYPE_CLASS_TEXT)
-        val rotation=input("Rotação automática (segundos; 0 = desligada)",prefs.getInt("rotationSeconds",60).toString(),InputType.TYPE_CLASS_NUMBER)
-        val tls=CheckBox(this).apply{text="TLS (certificado válido)";isChecked=c.tls;layout.addView(this)}
-        layout.addView(TextView(this).apply{text="Sem TLS, as credenciais circulam sem cifragem. Usa apenas uma rede local de confiança. A configuração fica guardada neste dispositivo."})
-        val scroll=ScrollView(this).apply{addView(layout)}
-        val d=AlertDialog.Builder(this).setTitle("HIVE DIRECT · MQTT").setView(scroll).setNegativeButton("Cancelar",null).setPositiveButton("Guardar e ligar",null).create()
-        dialog=d
-        settingsOpen=true
-        d.setOnDismissListener{settingsOpen=false}
-        d.setOnShowListener{
-            d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
-                val h=host.text.toString().trim();val p=port.text.toString().toIntOrNull();val vp=vision.text.toString().trim()
-                val seconds=rotation.text.toString().toIntOrNull()
-                if(seconds==null||(seconds!=0&&seconds !in 10..3600)){rotation.error="0 ou 10–3600 segundos";return@setOnClickListener}
-                if(!vp.matches(Regex("[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*"))||vp.length>100){vision.error="Prefixo MQTT inválido";return@setOnClickListener}
-                if(!h.matches(Regex("[A-Za-z0-9][A-Za-z0-9.-]{0,252}")) || p==null || p !in 1..65535){
-                    host.error="IP IPv4 ou DNS e porta válida";return@setOnClickListener
-                }
-                prefs.edit().putString("host",h).putInt("port",p).putString("user",user.text.toString()).putString("password",password.text.toString()).putBoolean("tls",tls.isChecked).putString("visionPrefix",vp).putInt("rotationSeconds",seconds).apply()
-                d.dismiss();if(active && config()!=c)feed.start(config())
-            }
+        fun input(p:LinearLayout,label:String,value:String,type:Int=InputType.TYPE_CLASS_TEXT,hintValue:String=""):EditText{
+            p.addView(TextView(this).apply{text=label;textSize=10f;setTextColor(Color.rgb(165,180,195));setSingleLine(true)})
+            return EditText(this).apply{inputType=type;setSingleLine(true);textSize=12f;minHeight=dp(28);setPadding(dp(3),0,dp(3),0);setText(value);hint=hintValue;contentDescription=label;p.addView(this,LinearLayout.LayoutParams(-1,dp(30)))}
         }
+        val a=column("LIGAÇÃO")
+        val host=input(a,"Broker MQTT",c.host)
+        val port=input(a,"Porta",c.port.toString(),InputType.TYPE_CLASS_NUMBER)
+        val user=input(a,"Utilizador",c.user)
+        val password=input(a,"Palavra-passe",c.password,InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        val tls=CheckBox(this).apply{text="TLS · certificado válido";textSize=11f;isChecked=c.tls;minHeight=dp(28);a.addView(this)}
+        val b=column("HIVE / ENERGIA")
+        val vision=input(b,"Prefixo Vision",c.visionPrefix)
+        val rotation=input(b,"Rotação (s; 0 = desligada)",prefs.getInt("rotationSeconds",60).toString(),InputType.TYPE_CLASS_NUMBER)
+        val energyRoot=input(b,"Prefixo energia",c.energyRoot)
+        val overrideFields=linkedMapOf<String,EditText>()
+        val labels=mapOf("geral" to "Geral","casa" to "Casa","mara" to "Casa Mara","anexos" to "Anexos","adega" to "Adega","solar" to "Solar","edp" to "EDP · tópico de potência")
+        val p=column("TÓPICOS POR LOCAL")
+        val q=column("TÓPICOS POR LOCAL · CONT.")
+        for((i,place) in HiveDirectFeed.energyPlaces.keys.withIndex()){
+            overrideFields[place]=input(if(i<4)p else q,labels.getValue(place),c.energyOverrides[place]?:"",hintValue=HiveDirectFeed.defaultEnergyTopic(c.energyRoot,place))
+        }
+        q.addView(TextView(this).apply{text="Vazio = tópico automático. Nos locais usa o prefixo; no EDP, o tópico completo em W.";textSize=10f;setTextColor(Color.LTGRAY)})
+        energyRoot.addTextChangedListener(object:android.text.TextWatcher{
+            override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}
+            override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){overrideFields.forEach{(place,edit)->edit.hint=HiveDirectFeed.defaultEnergyTopic(s.toString().trim().trimEnd('/'),place)}}
+            override fun afterTextChanged(s:android.text.Editable?){}
+        })
+        b.addView(TextView(this).apply{text="Sem TLS, usa apenas uma rede de confiança.";textSize=10f;setTextColor(Color.LTGRAY)})
+        val buttons=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.END}
+        val cancel=Button(this).apply{text="Cancelar";textSize=12f;setOnClickListener{d.dismiss()}}
+        val save=Button(this).apply{text="Guardar e ligar";textSize=12f}
+        buttons.addView(cancel);buttons.addView(save);root.addView(buttons)
+        save.setOnClickListener{
+            val h=host.text.toString().trim();val portValue=port.text.toString().toIntOrNull();val vp=vision.text.toString().trim();val er=energyRoot.text.toString().trim().trimEnd('/')
+            val seconds=rotation.text.toString().toIntOrNull()
+            fun validTopic(t:String)=t.length in 1..160&&t.matches(Regex("[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*"))
+            if(seconds==null||(seconds!=0&&seconds !in 10..3600)){rotation.error="0 ou 10–3600";return@setOnClickListener}
+            if(!validTopic(vp)){vision.error="Prefixo inválido";return@setOnClickListener}
+            if(!validTopic(er)){energyRoot.error="Prefixo inválido";return@setOnClickListener}
+            if(!h.matches(Regex("[A-Za-z0-9][A-Za-z0-9.-]{0,252}"))||portValue==null||portValue !in 1..65535){host.error="IP ou DNS e porta válida";return@setOnClickListener}
+            val overrides=linkedMapOf<String,String>()
+            for((place,edit) in overrideFields){val v=edit.text.toString().trim().trimEnd('/');if(v.isNotEmpty()){if(!validTopic(v)){edit.error="Tópico inválido";return@setOnClickListener};overrides[place]=v}}
+            val newSettings=HiveDirectFeed.Settings(h,portValue,user.text.toString(),password.text.toString(),tls.isChecked,vp,er,overrides)
+            val allPrefixes=HiveDirectFeed.energyPlaces.keys.map{overrides[it]?:HiveDirectFeed.defaultEnergyTopic(er,it)}
+            if(allPrefixes.distinct().size!=allPrefixes.size){energyRoot.error="Tópicos duplicados";return@setOnClickListener}
+            val editor=prefs.edit().putString("host",h).putInt("port",portValue).putString("user",newSettings.user).putString("password",newSettings.password).putBoolean("tls",newSettings.tls).putString("visionPrefix",vp).putString("energyRoot",er).putInt("rotationSeconds",seconds)
+            HiveDirectFeed.energyPlaces.keys.forEach{place->if(overrides.containsKey(place))editor.putString("energyTopic_$place",overrides.getValue(place))else editor.remove("energyTopic_$place")}
+            editor.apply();d.dismiss();if(active&&newSettings!=c)feed.start(newSettings)
+        }
+        d.setContentView(root)
+        d.setOnDismissListener{settingsOpen=false;immersive()}
         d.show()
+        d.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT)
+        d.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+        root.isFocusableInTouchMode=true;root.requestFocus()
     }
 }

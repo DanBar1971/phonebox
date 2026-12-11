@@ -7,39 +7,35 @@ var fields=[["cpu_percent","CPU","#2dd4bf","%"],["ram_percent","RAM","#a78bfa","
 var ids=Object.keys(names),cards={},history={},selected="all",matrix=false,deck=document.getElementById("deck"),nav=document.getElementById("nav");
 var pages=["all"].concat(ids,["energy"]),clock=null,rotation=60,nextPage=Date.now()+60000;
 var energyCards=[],energyHist={},energyDefs=[
- ["geral","QUINTA · GERAL",[["current","A","#40efa0",16]]],
- ["casa","CASA",[["current","A","#38bdf8",16]]],
- ["mara","CASA MARA",[["current","A","#a78bfa",16]]],
- ["lavandaria","LAVANDARIA",[["current","A","#2dd4bf",16]]],
- ["solar_1","SOLAR 1",[["current","A","#fbbf24",null],["potencia","W","#fb923c",null]]],
- ["solar_2","SOLAR 2",[["current","A","#fbbf24",null],["potencia","W","#fb923c",null]]],
- ["solar_3","SOLAR 3",[["current","A","#fbbf24",null],["potencia","W","#fb923c",null]]],
- ["solar_total","SOLAR TOTAL",[["current","A","#fbbf24",null],["potencia","W","#fb923c",null]]],
- ["wc_mara_energia","WC MARA",[["corrente","A","#38bdf8",null],["tensao","V","#a78bfa",null],["energia","u.","#84cc16",null]]]
+ ["geral","GERAL",[["current","A","#40efa0",16],["watts","W","#fbbf24",3680]]],
+ ["casa","CASA",[["current","A","#38bdf8",16],["watts","W","#fbbf24",3680]]],
+ ["mara","CASA MARA",[["current","A","#a78bfa",16],["watts","W","#fbbf24",3680]]],
+ ["anexos","ANEXOS",[["current","A","#2dd4bf",16],["watts","W","#fbbf24",3680]]],
+ ["adega","ADEGA",[["current","A","#38bdf8",16],["watts","W","#fbbf24",3680]]],
+ ["solar","SOLAR",[["current","A","#fbbf24",16],["watts","W","#fb923c",3680]]],
+ ["edp","EDP",[["watts","W","#a78bfa",3680]]]
 ];
 function energyNumber(v){return typeof v==="number"&&isFinite(v)?v.toLocaleString("pt-PT",{maximumFractionDigits:2}):"—";}
 function getEnergy(data,k){var e=data.energy&&data.energy[k];return e&&typeof e.value==="number"&&isFinite(e.value)?e:null;}
 function collectEnergy(data){energyDefs.forEach(function(d){d[2].forEach(function(m){var k=d[0]+"/"+m[0],e=getEnergy(data,k),h=energyHist[k]||(energyHist[k]={last:0,values:[]});if(!e){h.last=0;h.values=[];return;}if(!e.retained&&!e.stale&&e.received!==h.last){h.last=e.received;h.values.push(e.value);if(h.values.length>90)h.values.shift();}});});}
-function seriesMax(values,v,fixed){if(fixed)return fixed;var m=Math.max.apply(Math,[0.1,typeof v==="number"?v:0].concat(values));var p=Math.pow(10,Math.floor(Math.log(m)/Math.LN10));return Math.ceil(m/p)*p;}
-function renderEnergyMeter(m,data){var e=getEnergy(data,m.key),v=e?e.value:null,h=energyHist[m.key]||{values:[]},max=seriesMax(h.values,v,m.fixed);
- m.value.textContent=e?energyNumber(v)+" "+m.unit:"— "+m.unit;
- m.scale.textContent="0–"+energyNumber(max)+" "+m.unit+(e&&e.retained?" · RETIDO":e&&e.stale?" · ANTIGO":!e?" · SEM DADOS":"");m.value.classList.toggle("stale",!!(e&&(e.stale||e.retained)));
- if(m.ring){m.ring.style.opacity=e?(e.stale||e.retained?".45":"1"):"0";m.ring.setAttribute("stroke-dashoffset",String(2*Math.PI*42*(1-Math.max(0,Math.min(1,(v||0)/max)))));m.value.style.color=e&&v>max?"#f87171":m.color;}
- if(m.canvas)chart(m.canvas,[{data:h.values.map(function(n){return n/max*100;}),color:m.color}]);
+function renderEnergyMeter(m,data){var e=getEnergy(data,m.key),v=e?e.value:null,max=m.fixed;
+ m.value.textContent=e?energyNumber(v):"—";if(e)m.value.appendChild(el("em","",m.unit));
+ m.scale.textContent=e?(e.retained?"RETIDO":e.stale?"ANTIGO":m.unit==="A"?"CORRENTE":"POTÊNCIA"):"SEM DADOS";
+ if(m.compact)m.scale.textContent="0–16 A"+(e&&(e.stale||e.retained)?" · RETIDO":"");
+ m.ring.style.opacity=e?(e.stale||e.retained?".45":"1"):"0";
+ m.ring.setAttribute("stroke-dashoffset",String(2*Math.PI*42*(1-Math.max(0,Math.min(1,Math.abs(v||0)/max)))));
+ m.value.style.color=e&&(e.stale||e.retained)?"#93a5b0":e&&Math.abs(v)>max?"#f87171":m.color;
 }
 function makeEnergyCard(def,compact){
- var a=el("section","node energy-card"+(compact?" general-tile":"" ));a.style.setProperty("--accent",def[0].indexOf("solar")===0?"#fbbf24":"#40efa0");
- var head=el("div","nodehead");head.appendChild(el("strong","",def[1]));a.appendChild(head);
- var group=el("div","energy-metrics");
- def[2].forEach(function(m){var k=def[0]+"/"+m[0],wrap=el("div","energy-metric"),top=el("div","energy-readout"),value=el("span","energy-value","—"),scale=el("span","energy-scale"),canvas=null,ring=null;
- value.style.color=m[2];top.appendChild(value);top.appendChild(scale);
- if(compact){var dial=el("div","dial energy-dial");dial.style.setProperty("--q",m[2]);dial.innerHTML=ringSvg(0);ring=dial.querySelector(".fg");value.className="value energy-value";dial.appendChild(value);wrap.appendChild(dial);wrap.appendChild(scale);}
- else{wrap.appendChild(top);canvas=el("canvas","energy-chart");wrap.appendChild(canvas);}
- group.appendChild(wrap);energyCards.push({key:k,unit:m[1],color:m[2],fixed:m[3],value:value,scale:scale,canvas:canvas,ring:ring});});
+ var a=el("section","node energy-card"+(compact?" general-tile":""));a.style.setProperty("--accent",def[0]==="solar"?"#fbbf24":def[0]==="edp"?"#a78bfa":"#40efa0");
+ var head=el("div","nodehead");head.appendChild(el("strong","",compact?"ENERGIA":def[1]));a.appendChild(head);
+ var group=el("div","gauges energy-gauges");
+ (compact?def[2].slice(0,1):def[2]).forEach(function(m){var k=def[0]+"/"+m[0],wrap=el("div","meter"),dial=el("div","dial"),value=el("span","value","—"),scale=el("span","energy-scale");
+ wrap.style.setProperty("--q",m[2]);dial.innerHTML=ringSvg(0);var ring=dial.querySelector(".fg");dial.appendChild(value);wrap.appendChild(dial);wrap.appendChild(scale);
+ group.appendChild(wrap);energyCards.push({key:k,unit:m[1],color:m[2],fixed:m[3],value:value,scale:scale,ring:ring,compact:compact});});
  a.appendChild(group);deck.appendChild(a);if(compact)a.onclick=function(){select("energy");};
 }
 function refreshEnergy(data){collectEnergy(data);energyCards.forEach(function(m){renderEnergyMeter(m,data);});}
-
 var cameraField=["camera_online","CÂMARAS","#fb923c",""];
 function nodeFields(id,detail){return id==="vision"?(detail?fields.slice(0,3).concat([cameraField]):fields.slice(0,3)):(detail?fields:fields.slice(0,3));}
 function ratio(f,s){var v=s[f[0]];return f[0]==="camera_online"?(typeof s.camera_count==="number"&&s.camera_count>0?v*100/s.camera_count:null):v;}

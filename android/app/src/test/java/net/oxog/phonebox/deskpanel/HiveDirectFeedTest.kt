@@ -126,4 +126,23 @@ class HiveDirectFeedTest {
             assertFalse(sample()!!.getBoolean("retained"))
         }finally{feed.close();if(pub.isConnected){pub.publish(topic,ByteArray(0),1,true);pub.disconnect()};pub.close()}
     }
+    @Test fun configurableCircuitTopics(){
+        val defaults=HiveDirectFeed.energyTopics(HiveDirectFeed.Settings("host",1883,"","",false))
+        assertEquals("mara/current",defaults["homeassistant/energy/cmara/current"])
+        assertEquals("anexos/current",defaults["homeassistant/energia/lavandaria/current"])
+        assertEquals("solar/watts",defaults["homeassistant/solar_energy/watts"])
+        assertEquals("edp/watts",defaults["homeassistant/energy/edp_power"])
+        assertEquals(-293.0,HiveDirectFeed.circuitValue("edp/watts","-293")!!,0.0)
+        assertNull(HiveDirectFeed.circuitValue("geral/current","NaN"))
+        val custom=HiveDirectFeed.energyTopics(HiveDirectFeed.Settings("host",1883,"","",false,energyOverrides=mapOf("geral" to "custom/geral")))
+        assertEquals("geral/current",custom["custom/geral/current"])
+        assertFalse(custom.containsKey("homeassistant/energia/geral/current"))
+        assertFalse(custom.containsKey("homeassistant/energy/geral/current"))
+    }
+    @Test fun liveLegacyWinsOverRetainedPrimary(){
+        val old=JSONObject().put("retained",true).put("primary",true).put("received",1000)
+        val live=JSONObject().put("retained",false).put("primary",false).put("received",1001)
+        assertTrue(HiveDirectFeed.preferEnergy(old,live,1001))
+        assertFalse(HiveDirectFeed.preferEnergy(live,old,1001))
+    }
 }

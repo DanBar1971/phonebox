@@ -10,9 +10,46 @@ import javax.net.ssl.SSLSocketFactory
 
 /** Only fixed HIVE telemetry and availability subscriptions. No publish API. */
 internal class HiveDirectFeed {
-    data class Settings(val host:String, val port:Int, val user:String, val password:String, val tls:Boolean, val visionPrefix:String = "frigate")
+    data class Settings(val host:String, val port:Int, val user:String, val password:String, val tls:Boolean, val visionPrefix:String = "frigate", val energyRoot:String = "homeassistant/energy", val energyOverrides:Map<String,String> = emptyMap())
     companion object {
         const val ENERGY_ROOT="homeassistant/energia/"
+        const val DEFAULT_ENERGY_ROOT="homeassistant/energy"
+        val energyPlaces=linkedMapOf("geral" to "geral","casa" to "casa","mara" to "cmara","anexos" to "anexos","adega" to "adega","solar" to "solar","edp" to "edp_power")
+        fun defaultEnergyTopic(root:String,place:String)=if(place=="solar")"homeassistant/solar_energy" else root+"/"+energyPlaces.getValue(place)
+        // Each exact subscription maps to a logical metric. An explicit override disables legacy fallback.
+        fun energyTopics(s:Settings):Map<String,String>{
+            val out=linkedMapOf<String,String>()
+            for(place in energyPlaces.keys){
+                val prefix=s.energyOverrides[place]?:defaultEnergyTopic(s.energyRoot,place)
+                if(place=="edp"){out[prefix]="edp/watts";continue}
+                out[prefix+"/current"]=place+"/current"
+                out[prefix+"/watts"]=place+"/watts"
+                if(place=="solar")out[prefix+"/power"]=place+"/watts"
+                if(place !in s.energyOverrides && s.energyRoot==DEFAULT_ENERGY_ROOT){
+                    val old=when(place){"anexos"->"lavandaria";"solar"->"solar_total";else->place}
+                    if(place!="adega"){
+                        out[ENERGY_ROOT+old+"/current"]=place+"/current"
+                        if(place=="solar")out[ENERGY_ROOT+old+"/potencia"]=place+"/watts"
+                    }
+                }
+            }
+            return out
+        }
+        fun circuitValue(key:String,payload:String):Double?{
+            if(payload.length>64)return null
+            val v=payload.trim().toDoubleOrNull()?:return null
+            val range=when{key=="edp/watts" -> -100000.0..100000.0;key.endsWith("/current")->0.0..250.0;key.endsWith("/watts")->0.0..100000.0;else->return null}
+            return v.takeIf{it.isFinite()&&it in range}
+        }
+        fun preferEnergy(old:JSONObject?,incoming:JSONObject,now:Long):Boolean{
+            if(old==null)return true
+            val oldLive=!old.optBoolean("retained")&&now-old.optLong("received")<=300
+            val newLive=!incoming.optBoolean("retained")
+            if(oldLive!=newLive)return newLive
+            val oldPrimary=old.optBoolean("primary")
+            val newPrimary=incoming.optBoolean("primary")
+            return !oldPrimary||newPrimary||now-old.optLong("received")>300
+        }
         val energyFields=mapOf(
             "geral/current" to 250.0,"casa/current" to 250.0,"mara/current" to 250.0,"lavandaria/current" to 250.0,
             "solar_1/current" to 250.0,"solar_2/current" to 250.0,"solar_3/current" to 250.0,"solar_total/current" to 250.0,
@@ -165,6 +202,7 @@ internal class HiveDirectFeed {
         if(!current(g))return
         dispose(client);client=null
         synchronized(lock){if(generation!=g)return;state="CONNECTING";samples.clear();availability.clear();resetVision(s)}
+        val energySubscriptions=energyTopics(s)
         var c:MqttClient?=null
         try{
             val uri=(if(s.tls)"ssl://" else "tcp://")+s.host+":"+s.port
@@ -178,12 +216,15 @@ internal class HiveDirectFeed {
                 }
                 override fun deliveryComplete(token:IMqttDeliveryToken?){}
                 override fun messageArrived(topic:String,message:MqttMessage){
-                    if(topic.startsWith(ENERGY_ROOT)){
+                    val metric=energySubscriptions[topic]
+                    if(metric!=null){
                         if(message.payload.size>64)return
-                        val value=energyValue(topic,message.payload.toString(Charsets.UTF_8))?:return
+                        val value=circuitValue(metric,message.payload.toString(Charsets.UTF_8))?:return
                         synchronized(lock){
                             if(generation!=g)return
-                            energy[topic.removePrefix(ENERGY_ROOT)]=JSONObject().put("value",value).put("received",System.currentTimeMillis()/1000).put("retained",message.isRetained)
+                            val now=System.currentTimeMillis()/1000
+                            val entry=JSONObject().put("value",value).put("received",now).put("retained",message.isRetained).put("primary",!topic.startsWith(ENERGY_ROOT)||s.energyRoot=="homeassistant/energia"||s.energyOverrides.containsKey(metric.substringBefore('/'))).put("topic",topic)
+                            if(preferEnergy(energy[metric],entry,now))energy[metric]=entry
                         }
                         return
                     }
@@ -270,7 +311,7 @@ internal class HiveDirectFeed {
             // Weather is optional; denied subscriptions must not interrupt node telemetry.
             runCatching{link.subscribeWithResponse(WEATHER_TOPIC,1)}
             // Exact read-only topics; no wildcard telemetry or publish/control capability.
-            val et=energyFields.keys.map{ENERGY_ROOT+it}.toTypedArray()
+            val et=energySubscriptions.keys.toTypedArray()
             runCatching{link.subscribeWithResponse(et,IntArray(et.size){1})}
             synchronized(lock){if(generation==g && link.isConnected)state="CONNECTED"}
         }catch(e:Exception){

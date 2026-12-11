@@ -99,3 +99,35 @@ main.overview{grid-template-columns:minmax(0,.52fr) repeat(2,minmax(0,1.3fr));gr
 @media(orientation:landscape){main.overview{grid-template-columns:clamp(64px,calc((100vh - 82px)/3),180px) repeat(2,minmax(0,1fr))}}
 @media(orientation:landscape) and (max-height:360px){main.overview{grid-template-columns:clamp(58px,calc((100vh - 60px)/3),120px) repeat(2,minmax(0,1fr))}}
 .energy-readout .energy-value.stale,.general-tile .energy-value.stale{color:#93a5b0!important}
+
+/* 0.2.8: taller energy tile, shorter clock/weather, seven framed circular circuit cards. */
+.overview .clock-tile{grid-row:1/span 2}
+.overview .weather-tile{grid-row:3/span 2}
+.overview .general-tile{grid-row:5/span 4}
+main.overview{grid-template-rows:repeat(8,minmax(0,1fr))}
+.overview>.node:nth-child(4),.overview>.node:nth-child(5){grid-row:1/span 4}
+.overview>.node:nth-child(6),.overview>.node:nth-child(7){grid-row:5/span 4}
+@media(orientation:landscape){main.overview{grid-template-columns:clamp(72px,calc((100vh - 82px)*.34),210px) repeat(2,minmax(0,1fr))}}
+.general-tile .nodehead{font-size:clamp(9px,1.3vw,15px)}
+.general-tile .dial{max-width:145px}
+.general-tile .value{font-size:clamp(13px,2.4vw,27px)}
+.overview .clock-hm,.overview .weather-temp{font-size:clamp(15px,2.6vw,32px)}
+.overview .weather-icon{width:clamp(17px,2.5vw,30px);height:clamp(17px,2.5vw,30px)}
+.overview .utility{gap:2px}
+.energy-grid{grid-template-columns:repeat(12,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:7px}
+.energy-grid>.energy-card{grid-column:span 3}
+.energy-grid>.energy-card:nth-child(n+5){grid-column:span 4}
+.energy-grid .energy-card{padding:7px}
+.energy-gauges{min-height:0;flex:1}
+.energy-grid .dial{max-width:130px}
+.energy-grid .value{font-size:clamp(12px,2vw,24px)}
+.energy-scale{font-size:clamp(7px,.9vw,11px);text-align:center;line-height:14px}
+@media(orientation:portrait){
+ main.overview{grid-template-columns:repeat(6,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr))}
+ .overview .clock-tile,.overview .weather-tile,.overview .general-tile{grid-row:1}
+ .overview>.node:nth-child(4),.overview>.node:nth-child(5){grid-row:2}
+ .overview>.node:nth-child(6),.overview>.node:nth-child(7){grid-row:3}
+ .energy-grid{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(4,minmax(0,1fr))}
+ .energy-grid>.energy-card,.energy-grid>.energy-card:nth-child(n+5){grid-column:span 1}
+ .energy-grid>.energy-card:last-child{grid-column:span 2}
+}
