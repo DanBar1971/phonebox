@@ -98,4 +98,32 @@ class HiveDirectFeedTest {
             assertEquals(3.5,w!!.getDouble("temperature_c"),0.0)
         }finally{feed.close();if(pub.isConnected){pub.publish(HiveDirectFeed.WEATHER_TOPIC,ByteArray(0),1,true);pub.disconnect()};pub.close()}
     }
+    @Test fun validatesEnergyTopicsAndValues(){
+        val root=HiveDirectFeed.ENERGY_ROOT
+        assertEquals(4.97,HiveDirectFeed.energyValue(root+"geral/current","4.97")!!,0.0)
+        assertEquals(18.5,HiveDirectFeed.energyValue(root+"geral/current","18.5")!!,0.0)
+        assertEquals(26.6,HiveDirectFeed.energyValue(root+"solar_2/potencia","26.6")!!,0.0)
+        assertNull(HiveDirectFeed.energyValue(root+"geral/current","NaN"))
+        assertNull(HiveDirectFeed.energyValue(root+"geral/current","-1"))
+        assertNull(HiveDirectFeed.energyValue(root+"unknown/current","1"))
+        assertNull(HiveDirectFeed.energyValue(root+"wc_mara_energia/rele","0.5"))
+    }
+    @Test fun energyRetainAndLiveSamples(){
+        val port=System.getenv("HIVE_TEST_BROKER") ?: return
+        val feed=HiveDirectFeed()
+        val pub=org.eclipse.paho.client.mqttv3.MqttClient("tcp://127.0.0.1:$port","hive-energy-test",org.eclipse.paho.client.mqttv3.persist.MemoryPersistence())
+        val topic=HiveDirectFeed.ENERGY_ROOT+"geral/current"
+        fun sample()=JSONObject(feed.snapshot()).getJSONObject("energy").optJSONObject("geral/current")
+        fun await(predicate:()->Boolean){val deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(12);while(System.nanoTime()<deadline){if(predicate())return;Thread.sleep(50)};fail("Energy sample missing: "+feed.snapshot())}
+        try{
+            pub.connect();pub.publish(topic,"4.97".toByteArray(),1,true)
+            feed.start(HiveDirectFeed.Settings("127.0.0.1",port.toInt(),"","",false))
+            await{sample()!=null}
+            assertEquals(4.97,sample()!!.getDouble("value"),0.0)
+            assertTrue(sample()!!.getBoolean("retained"))
+            pub.publish(topic,"17.4".toByteArray(),1,true)
+            await{sample()?.optDouble("value")==17.4}
+            assertFalse(sample()!!.getBoolean("retained"))
+        }finally{feed.close();if(pub.isConnected){pub.publish(topic,ByteArray(0),1,true);pub.disconnect()};pub.close()}
+    }
 }

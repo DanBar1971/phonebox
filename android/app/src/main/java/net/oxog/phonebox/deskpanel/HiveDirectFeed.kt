@@ -12,6 +12,19 @@ import javax.net.ssl.SSLSocketFactory
 internal class HiveDirectFeed {
     data class Settings(val host:String, val port:Int, val user:String, val password:String, val tls:Boolean, val visionPrefix:String = "frigate")
     companion object {
+        const val ENERGY_ROOT="homeassistant/energia/"
+        val energyFields=mapOf(
+            "geral/current" to 250.0,"casa/current" to 250.0,"mara/current" to 250.0,"lavandaria/current" to 250.0,
+            "solar_1/current" to 250.0,"solar_2/current" to 250.0,"solar_3/current" to 250.0,"solar_total/current" to 250.0,
+            "solar_1/potencia" to 100000.0,"solar_2/potencia" to 100000.0,"solar_3/potencia" to 100000.0,"solar_total/potencia" to 100000.0,
+            "wc_mara_energia/corrente" to 250.0,"wc_mara_energia/tensao" to 600.0,"wc_mara_energia/energia" to 1e9,"wc_mara_energia/rele" to 1.0)
+        fun energyValue(topic:String,payload:String):Double?{
+            if(!topic.startsWith(ENERGY_ROOT)||payload.length>64)return null
+            val key=topic.removePrefix(ENERGY_ROOT)
+            val max=energyFields[key]?:return null
+            val n=payload.trim().toDoubleOrNull()?:return null
+            return n.takeIf{it.isFinite()&&it>=0&&it<=max&&(key!="wc_mara_energia/rele"||it==0.0||it==1.0)}
+        }
         const val WEATHER_TOPIC="NEXO/HIVE/weather"
         private val conditions=setOf("clear-night","cloudy","exceptional","fog","hail","lightning","lightning-rainy","partlycloudy","pouring","rainy","snowy","snowy-rainy","sunny","windy","windy-variant")
         fun weatherSample(data:JSONObject,now:Long):JSONObject? {
@@ -100,6 +113,7 @@ internal class HiveDirectFeed {
     private var generation=0L
     private var client:MqttClient?=null
     private var state="NOT_CONFIGURED"
+    private val energy=mutableMapOf<String,JSONObject>()
     private var weather:JSONObject?=null
     private var visionStats:JSONObject?=null
     private var visionHealth:JSONObject?=null
@@ -117,7 +131,7 @@ internal class HiveDirectFeed {
     private var visionLastReason=""
     private var visionLastReceived=0L
     private fun resetVision(s:Settings){
-        weather=null
+        weather=null;energy.clear()
         visionRoot=s.visionPrefix;broker=s.host+":"+s.port
         visionGrants="";visionReceived=0;visionAccepted=0;visionRejected=0
         visionStats=null;visionHealth=null;visionStatsRx=0;visionHealthRx=0;visionConnectedAt=0
@@ -164,6 +178,15 @@ internal class HiveDirectFeed {
                 }
                 override fun deliveryComplete(token:IMqttDeliveryToken?){}
                 override fun messageArrived(topic:String,message:MqttMessage){
+                    if(topic.startsWith(ENERGY_ROOT)){
+                        if(message.payload.size>64)return
+                        val value=energyValue(topic,message.payload.toString(Charsets.UTF_8))?:return
+                        synchronized(lock){
+                            if(generation!=g)return
+                            energy[topic.removePrefix(ENERGY_ROOT)]=JSONObject().put("value",value).put("received",System.currentTimeMillis()/1000).put("retained",message.isRetained)
+                        }
+                        return
+                    }
                     if(topic==WEATHER_TOPIC){
                         if(message.payload.size>2048)return
                         synchronized(lock){
@@ -246,6 +269,9 @@ internal class HiveDirectFeed {
             }}
             // Weather is optional; denied subscriptions must not interrupt node telemetry.
             runCatching{link.subscribeWithResponse(WEATHER_TOPIC,1)}
+            // Exact read-only topics; no wildcard telemetry or publish/control capability.
+            val et=energyFields.keys.map{ENERGY_ROOT+it}.toTypedArray()
+            runCatching{link.subscribeWithResponse(et,IntArray(et.size){1})}
             synchronized(lock){if(generation==g && link.isConnected)state="CONNECTED"}
         }catch(e:Exception){
             dispose(c);client=null
@@ -272,7 +298,11 @@ internal class HiveDirectFeed {
             if(status=="ONLINE")row.put("sample",sample)
             out.put(n,row)
         }
-        JSONObject().put("connection",state).put("nodes",out).put("weather",if(state=="CONNECTED")weather?.takeIf{it.optDouble("ts")>=now-1200&&it.optDouble("ts")<=now+10}?:JSONObject.NULL else JSONObject.NULL).put("vision_diag",JSONObject()
+        val e=JSONObject()
+        if(state=="CONNECTED")for((k,v) in energy){
+            if(now-v.optLong("received") in 0L..300L)e.put(k,v)
+        }
+        JSONObject().put("connection",state).put("nodes",out).put("energy",e).put("weather",if(state=="CONNECTED")weather?.takeIf{it.optDouble("ts")>=now-1200&&it.optDouble("ts")<=now+10}?:JSONObject.NULL else JSONObject.NULL).put("vision_diag",JSONObject()
             .put("broker",broker).put("prefix",visionRoot).put("suback",visionGrants)
             .put("received",visionReceived).put("accepted",visionAccepted).put("rejected",visionRejected)
             .put("stats_rx",visionStatsRx).put("health_rx",visionHealthRx)
