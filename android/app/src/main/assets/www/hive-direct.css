@@ -93,3 +93,9 @@ main.overview{grid-template-columns:minmax(0,.52fr) repeat(2,minmax(0,1.3fr));gr
  nav{gap:2px}nav button{padding:4px 1px;font-size:9px}
 }
 @media(max-height:360px){.energy-card{padding:3px;gap:1px}.energy-metrics{gap:1px}.detail-node{gap:3px;padding:4px}.detail .metric-panel{padding:3px;gap:1px}.meta-cell{padding:2px 3px}}
+
+/* User supplied alien artwork; fit utility width to available card height. */
+.alien-mark{object-fit:contain;filter:none;border-radius:20%;mix-blend-mode:screen}
+@media(orientation:landscape){main.overview{grid-template-columns:clamp(64px,calc((100vh - 82px)/3),180px) repeat(2,minmax(0,1fr))}}
+@media(orientation:landscape) and (max-height:360px){main.overview{grid-template-columns:clamp(58px,calc((100vh - 60px)/3),120px) repeat(2,minmax(0,1fr))}}
+.energy-readout .energy-value.stale,.general-tile .energy-value.stale{color:#93a5b0!important}

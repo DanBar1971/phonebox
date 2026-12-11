@@ -300,7 +300,8 @@ internal class HiveDirectFeed {
         }
         val e=JSONObject()
         if(state=="CONNECTED")for((k,v) in energy){
-            if(now-v.optLong("received") in 0L..300L)e.put(k,v)
+            val age=now-v.optLong("received")
+            if(age>=0)e.put(k,JSONObject(v.toString()).put("stale",age>300L))
         }
         JSONObject().put("connection",state).put("nodes",out).put("energy",e).put("weather",if(state=="CONNECTED")weather?.takeIf{it.optDouble("ts")>=now-1200&&it.optDouble("ts")<=now+10}?:JSONObject.NULL else JSONObject.NULL).put("vision_diag",JSONObject()
             .put("broker",broker).put("prefix",visionRoot).put("suback",visionGrants)

@@ -19,12 +19,12 @@ var energyCards=[],energyHist={},energyDefs=[
 ];
 function energyNumber(v){return typeof v==="number"&&isFinite(v)?v.toLocaleString("pt-PT",{maximumFractionDigits:2}):"—";}
 function getEnergy(data,k){var e=data.energy&&data.energy[k];return e&&typeof e.value==="number"&&isFinite(e.value)?e:null;}
-function collectEnergy(data){energyDefs.forEach(function(d){d[2].forEach(function(m){var k=d[0]+"/"+m[0],e=getEnergy(data,k),h=energyHist[k]||(energyHist[k]={last:0,values:[]});if(!e){h.last=0;h.values=[];return;}if(!e.retained&&e.received!==h.last){h.last=e.received;h.values.push(e.value);if(h.values.length>90)h.values.shift();}});});}
+function collectEnergy(data){energyDefs.forEach(function(d){d[2].forEach(function(m){var k=d[0]+"/"+m[0],e=getEnergy(data,k),h=energyHist[k]||(energyHist[k]={last:0,values:[]});if(!e){h.last=0;h.values=[];return;}if(!e.retained&&!e.stale&&e.received!==h.last){h.last=e.received;h.values.push(e.value);if(h.values.length>90)h.values.shift();}});});}
 function seriesMax(values,v,fixed){if(fixed)return fixed;var m=Math.max.apply(Math,[0.1,typeof v==="number"?v:0].concat(values));var p=Math.pow(10,Math.floor(Math.log(m)/Math.LN10));return Math.ceil(m/p)*p;}
 function renderEnergyMeter(m,data){var e=getEnergy(data,m.key),v=e?e.value:null,h=energyHist[m.key]||{values:[]},max=seriesMax(h.values,v,m.fixed);
  m.value.textContent=e?energyNumber(v)+" "+m.unit:"— "+m.unit;
- m.scale.textContent="0–"+energyNumber(max)+" "+m.unit+(e&&e.retained?" · RETIDO":!e?" · SEM DADOS":"");
- if(m.ring){m.ring.style.opacity=e?"1":"0";m.ring.setAttribute("stroke-dashoffset",String(2*Math.PI*42*(1-Math.max(0,Math.min(1,(v||0)/max)))));m.value.style.color=e&&v>max?"#f87171":m.color;}
+ m.scale.textContent="0–"+energyNumber(max)+" "+m.unit+(e&&e.retained?" · RETIDO":e&&e.stale?" · ANTIGO":!e?" · SEM DADOS":"");m.value.classList.toggle("stale",!!(e&&(e.stale||e.retained)));
+ if(m.ring){m.ring.style.opacity=e?(e.stale||e.retained?".45":"1"):"0";m.ring.setAttribute("stroke-dashoffset",String(2*Math.PI*42*(1-Math.max(0,Math.min(1,(v||0)/max)))));m.value.style.color=e&&v>max?"#f87171":m.color;}
  if(m.canvas)chart(m.canvas,[{data:h.values.map(function(n){return n/max*100;}),color:m.color}]);
 }
 function makeEnergyCard(def,compact){
