@@ -1,2 +1,3 @@
-# FailSave Monitor 0.1.0
+# FailSave Monitor 0.1.1
 Independent Android APK based on the PhoneBox HIVE DIRECT WebView and Paho MQTT client. Configure the broker, port, read-only account, exact base topic and TLS in the app. No production settings or credentials are bundled. Subscribes only to the base topic, /availability and /alarm. Telemetry expires after 120 seconds. Alarm events are displayed separately from telemetry. Foreground panel only; not a replacement for existing alarm delivery. Build via the failsave-monitor workflow and existing permanent repository signing key.
+Diagnostic tab: manual ICMP and TCP probe, CONNACK, per-topic SUBACK, raw base payload, accepted/rejected counters and retained flag. Fresh base telemetry is visible without optional availability; lack of availability remains explicitly flagged.

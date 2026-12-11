@@ -50,27 +50,55 @@ internal class FailSaveMonitorFeed {
     private var rejected=0L
     private var lastTopic=""
     private var error=""
+    private var connack=false
+    private var subacks=JSONObject()
+    private var baseReceived=0L
+    private var baseAccepted=0L
+    private var baseRaw=""
+    private var baseResult="Sem mensagens"
+    private var baseRetained=false
+    private var baseAt=0L
+    private var broker=""
+    private var baseTopic=""
+    private var lastAvailabilityAt=0L
+    private var lastAlarmAt=0L
+    private var network=JSONObject()
+    private val probeWorker=Executors.newSingleThreadExecutor()
+    private var probeId=0L
+    fun testNetwork(s:Settings){
+        if(s.host.isBlank())return
+        val id=synchronized(lock){probeId++;network=JSONObject().put("running",true).put("target",s.host+":"+s.port);probeId}
+        probeWorker.execute{
+            val result=FailSaveNetworkProbe.run(s.host,s.port)
+            synchronized(lock){if(probeId==id)network=result}
+        }
+    }
+    fun rawJson():String=synchronized(lock){baseRaw}
+    fun diagnostics():String=synchronized(lock){snapshot()}
+    private fun resetDiagnostics(s:Settings){
+        connack=false;subacks=JSONObject();baseReceived=0;baseAccepted=0;baseRaw="";baseResult="Sem mensagens";baseRetained=false;baseAt=0;lastAvailabilityAt=0;lastAlarmAt=0;broker=s.host+":"+s.port;baseTopic=s.topic;probeId++;network=JSONObject()
+    }
     private fun current(g:Long)=synchronized(lock){generation==g}
     private fun dispose(c:MqttClient?){ if(c!=null){runCatching{if(c.isConnected)c.disconnectForcibly(0,1000)};runCatching{c.close(true)}} }
     private fun reset(){available="unknown";telemetry=null;alarm=null;received=0;rejected=0;lastTopic="";error=""}
     fun start(s:Settings){
-        val g=synchronized(lock){generation++;reset();state=if(s.host.isBlank()||s.topic.isBlank())"NOT_CONFIGURED" else "CONNECTING";generation}
+        val g=synchronized(lock){generation++;reset();resetDiagnostics(s);state=if(s.host.isBlank()||s.topic.isBlank())"NOT_CONFIGURED" else "CONNECTING";generation}
         worker.execute{dispose(client);client=null;if(s.host.isNotBlank()&&s.topic.isNotBlank()&&current(g))connect(s,g,2)}
     }
     fun stop(){synchronized(lock){generation++;state="DISCONNECTED";reset()};worker.execute{dispose(client);client=null}}
-    fun close(){stop();worker.shutdown()}
+    fun close(){stop();worker.shutdown();probeWorker.shutdownNow()}
     private fun retry(s:Settings,g:Long,delay:Int){if(current(g))runCatching{worker.schedule({if(current(g))connect(s,g,(delay*2).coerceAtMost(60))},delay.toLong(),TimeUnit.SECONDS)}}
     private fun connect(s:Settings,g:Long,delay:Int){
         if(!current(g))return
         dispose(client);client=null
-        synchronized(lock){if(generation!=g)return;reset();state="CONNECTING"}
+        synchronized(lock){if(generation!=g)return;reset();connack=false;subacks=JSONObject();state="CONNECTING"}
         var c:MqttClient?=null
         try{
             val link=MqttClient((if(s.tls)"ssl://" else "tcp://")+s.host+":"+s.port,"fs-monitor-"+UUID.randomUUID().toString().take(12),MemoryPersistence())
             c=link;client=link
             link.setCallback(object:MqttCallback{
                 override fun connectionLost(cause:Throwable?){
-                    synchronized(lock){if(generation!=g)return;state="DISCONNECTED";reset();error="Ligação perdida"}
+                    synchronized(lock){if(generation!=g)return;state="DISCONNECTED";reset();connack=false;error="Ligação perdida"}
                     retry(s,g,delay)
                 }
                 override fun deliveryComplete(token:IMqttDeliveryToken?){}
@@ -78,19 +106,40 @@ internal class FailSaveMonitorFeed {
                     synchronized(lock){
                         if(generation!=g)return
                         received++;lastTopic=topic
-                        if(message.payload.size>65536){rejected++;return}
+                        val isBase=topic==s.topic
+                        if(isBase){baseReceived++;baseAt=System.currentTimeMillis()/1000;baseRetained=message.isRetained}
+                        if(message.payload.size>65536){rejected++;if(isBase){baseRaw="";baseResult="Mensagem superior a 64 KiB"};return}
                         val raw=message.payload.toString(Charsets.UTF_8)
+                        if(isBase){baseRaw=raw;baseResult="A validar JSON"}
+                        if(topic==s.topic+"/alarm")lastAlarmAt=System.currentTimeMillis()/1000
                         if(topic==s.topic+"/availability"){
-                            if(raw=="online"||raw=="offline")available=raw else rejected++
+                            if(raw=="online"||raw=="offline"){available=raw;lastAvailabilityAt=System.currentTimeMillis()/1000}else rejected++
                             if(raw=="offline"){telemetry=null;alarm=null}
                             return
                         }
                         val schema=when(topic){s.topic->"failsave-mqtt-v1";s.topic+"/alarm"->"failsave-alarm-v1";else->return}
                         val o=valid(raw,schema,System.currentTimeMillis()/1000)
-                        if(o==null){rejected++;return}
+                        if(o==null){
+                            rejected++
+                            if(isBase){
+                                val obj=runCatching{JSONObject(raw)}.getOrNull()
+                                val now=System.currentTimeMillis()/1000
+                                val ts=obj?.let{timestamp(it)}
+                                baseResult=when{
+                                    obj==null->"JSON inválido"
+                                    obj.optString("schema")!=schema->"Schema inesperado: "+obj.optString("schema").take(100)
+                                    ts==null->"Timestamp inválido ou ausente"
+                                    ts>now+10->"Timestamp no futuro: verificar relógio Android"
+                                    now-ts>TTL->"JSON válido mas antigo ("+(now-ts)+" s)"
+                                    obj.opt("online")!=true->"Publisher não confirma online"
+                                    else->"JSON rejeitado"
+                                }
+                            }
+                            return
+                        }
                         val prior=if(topic==s.topic)telemetry else alarm
                         if(prior!=null && (timestamp(prior)?:0)>(timestamp(o)?:0))return
-                        if(topic==s.topic)telemetry=o else alarm=o
+                        if(isBase){telemetry=o;baseAccepted++;baseResult="JSON válido e atual"} else alarm=o
                     }
                 }
             })
@@ -102,13 +151,20 @@ internal class FailSaveMonitorFeed {
             }
             link.connect(options)
             if(!current(g)){dispose(link);client=null;return}
-            val topics=arrayOf(s.topic,s.topic+"/availability",s.topic+"/alarm")
-            val token=link.subscribeWithResponse(topics,intArrayOf(1,1,1))
-            if(token.grantedQos.any{it==128})throw IllegalStateException("ACL recusou subscrição")
+            synchronized(lock){if(generation==g)connack=true}
+            val main=link.subscribeWithResponse(s.topic,1)
+            val qos=main.grantedQos.firstOrNull()?:128
+            synchronized(lock){if(generation==g)subacks.put("base",qos)}
+            if(qos==128)throw IllegalStateException("ACL recusou tópico principal")
+            // Base telemetry is sufficient; availability and alarm are supplementary.
+            for((name,topic) in listOf("availability" to s.topic+"/availability","alarm" to s.topic+"/alarm")){
+                val grant=runCatching{link.subscribeWithResponse(topic,1).grantedQos.firstOrNull()?:128}.getOrDefault(128)
+                synchronized(lock){if(generation==g)subacks.put(name,grant)}
+            }
             synchronized(lock){if(generation==g&&link.isConnected)state="CONNECTED"}
         }catch(e:Exception){
             dispose(c);client=null
-            synchronized(lock){if(generation!=g)return;state=if(e is MqttException&&(e.reasonCode==4||e.reasonCode==5))"AUTH_ERROR" else "CONNECTION_ERROR";reset();error=if(e is IllegalStateException)"ACL: subscrição recusada" else "Verificar rede, broker e credenciais"}
+            synchronized(lock){if(generation!=g)return;state=if(e is MqttException&&(e.reasonCode==4||e.reasonCode==5))"AUTH_ERROR" else "CONNECTION_ERROR";reset();error=if(e is IllegalStateException)"ACL: subscrição principal recusada" else if(e is MqttException)"MQTT: código "+e.reasonCode+" · "+(e.cause?.javaClass?.simpleName?:e.javaClass.simpleName) else e.javaClass.simpleName}
             retry(s,g,delay)
         }
     }
@@ -123,11 +179,15 @@ internal class FailSaveMonitorFeed {
             available!="online"->"NO_AVAILABILITY"
             else->"ONLINE"
         }
-        val fresh=if(status=="ONLINE")telemetry else null
-        val currentAlarm=if(state=="CONNECTED"&&available=="online")alarmState(fresh,alarm,now) else null
+        val fresh=if(status=="ONLINE"||status=="NO_AVAILABILITY")telemetry else null
+        val currentAlarm=if(state=="CONNECTED"&&available!="offline")alarmState(fresh,alarm,now) else null
         JSONObject().put("connection",state).put("status",status).put("availability",available)
             .put("sample",fresh?:JSONObject.NULL).put("alerts",currentAlarm?:JSONObject.NULL)
             .put("last_event",alarm?:JSONObject.NULL).put("age",if(ts!=null)now-ts else JSONObject.NULL)
-            .put("received",received).put("rejected",rejected).put("last_topic",lastTopic).put("error",error).toString()
+            .put("received",received).put("rejected",rejected).put("last_topic",lastTopic).put("error",error)
+            .put("broker",broker).put("base_topic",baseTopic).put("connack",connack).put("subacks",subacks)
+            .put("base_received",baseReceived).put("base_accepted",baseAccepted).put("base_result",baseResult)
+            .put("base_retained",baseRetained).put("base_at",baseAt).put("base_bytes",baseRaw.toByteArray(Charsets.UTF_8).size)
+            .put("availability_at",lastAvailabilityAt).put("alarm_at",lastAlarmAt).put("network",network).toString()
     }
 }

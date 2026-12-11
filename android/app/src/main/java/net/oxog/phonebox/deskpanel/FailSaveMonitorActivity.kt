@@ -49,6 +49,9 @@ class FailSaveMonitorActivity:Activity(){
         panel.addJavascriptInterface(object{
             @JavascriptInterface fun snapshot()=feed.snapshot()
             @JavascriptInterface fun settings(){runOnUiThread{if(active) showSettings()}}
+            @JavascriptInterface fun testNetwork(){runOnUiThread{if(active)feed.testNetwork(config())}}
+            @JavascriptInterface fun reconnect(){runOnUiThread{if(active)feed.start(config())}}
+            @JavascriptInterface fun showJson(){runOnUiThread{if(active)showRawJson()}}
             @JavascriptInterface fun rotationSeconds()=prefs.getInt("rotationSeconds",60)
             @JavascriptInterface fun rotationPaused()=settingsOpen
         },"FailSave")
@@ -62,6 +65,17 @@ class FailSaveMonitorActivity:Activity(){
     override fun onPause(){active=false;feed.stop();if(::panel.isInitialized)panel.onPause();super.onPause()}
     override fun onDestroy(){dialog?.dismiss();feed.close();if(::panel.isInitialized){panel.removeJavascriptInterface("FailSave");panel.destroy()};super.onDestroy()}
     @Deprecated("Deprecated in Java") override fun onBackPressed(){showSettings()}
+    private fun showRawJson(){
+        if(dialog?.isShowing==true)return
+        val raw=feed.rawJson()
+        val pretty=runCatching{org.json.JSONObject(raw).toString(2)}.getOrDefault(raw)
+        val view=TextView(this).apply{text=if(raw.isBlank())"Ainda não foi recebido JSON no tópico principal." else pretty;setTextIsSelectable(true);typeface=android.graphics.Typeface.MONOSPACE;setPadding(24,16,24,16)}
+        val scroll=ScrollView(this).apply{addView(view)}
+        val d=AlertDialog.Builder(this).setTitle("JSON recebido · tópico principal").setView(scroll).setPositiveButton("Fechar",null).setNeutralButton("Copiar JSON"){_,_->
+            if(raw.isNotBlank())(getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("MQTT JSON",raw))
+        }.create()
+        dialog=d;settingsOpen=true;d.setOnDismissListener{settingsOpen=false};d.show()
+    }
     private fun showSettings(){
         if(dialog?.isShowing==true)return
         val c=config()
