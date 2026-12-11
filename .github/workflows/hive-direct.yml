@@ -15,6 +15,9 @@ jobs:
           distribution: temurin
           java-version: 17
           cache: gradle
+          cache-dependency-path: |
+            android/**/*.gradle.kts
+            android/gradle/wrapper/gradle-wrapper.properties
       - name: Check dashboard syntax
         run: node --check android/app/src/main/assets/www/hive-direct.js
       - name: Start isolated MQTT broker for integration tests
@@ -52,7 +55,8 @@ jobs:
       - name: Compile and test
         working-directory: android
         env:
-          JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
+          HIVE_CI_MAVEN_MIRROR: '1'
+          JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://maven-central.storage-download.googleapis.com/maven2
           HIVE_TEST_BROKER: '18883'
         run: |
           chmod +x gradlew
