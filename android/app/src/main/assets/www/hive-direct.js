@@ -5,7 +5,7 @@ var names={nexo:"NEXO CORE",mnemo:"MNEMO · NAS",logos:"LOGOS · IA",vision:"ALI
 var colors={nexo:"#2dd4bf",mnemo:"#a78bfa",logos:"#38bdf8",vision:"#fb923c"};
 var fields=[["cpu_percent","CPU","#2dd4bf","%"],["ram_percent","RAM","#a78bfa","%"],["disk_percent","DISK","#84cc16","%"],["cpu_temp_c","TEMP","#fb923c","°C"]];
 var ids=Object.keys(names),cards={},history={},selected="all",matrix=false,deck=document.getElementById("deck"),nav=document.getElementById("nav");
-var pages=["all"].concat(ids,["energy"]),clock=null,rotation=60,nextPage=Date.now()+60000;
+var pages=["all"].concat(ids,["energy"]),clock=null,rotation=60,nextPage=Date.now()+60000,gesture=null,swipeUntil=0;
 var energyCards=[],energyHist={},energyDefs=[
  ["geral","GERAL",[["current","A","#40efa0",16],["watts","W","#fbbf24",3680]]],
  ["casa","CASA",[["current","A","#38bdf8",16],["watts","W","#fbbf24",3680]]],
@@ -13,14 +13,15 @@ var energyCards=[],energyHist={},energyDefs=[
  ["anexos","ANEXOS",[["current","A","#2dd4bf",16],["watts","W","#fbbf24",3680]]],
  ["adega","ADEGA",[["current","A","#38bdf8",16],["watts","W","#fbbf24",3680]]],
  ["solar","SOLAR",[["current","A","#fbbf24",16],["watts","W","#fb923c",3680]]],
- ["edp","EDP",[["watts","W","#a78bfa",3680]]]
+ ["edp","EDP",[["current","A","#38bdf8",16],["watts","W","#a78bfa",3680]]]
 ];
 function energyNumber(v){return typeof v==="number"&&isFinite(v)?v.toLocaleString("pt-PT",{maximumFractionDigits:2}):"—";}
-function getEnergy(data,k){var e=data.energy&&data.energy[k];return e&&typeof e.value==="number"&&isFinite(e.value)?e:null;}
+function getEnergy(data,k){var e=data.energy&&data.energy[k==="edp/current"?"edp/watts":k];if(!e||typeof e.value!=="number"||!isFinite(e.value))return null;if(k==="edp/current")return {value:Math.abs(e.value)/230,received:e.received,retained:e.retained,stale:e.stale,estimated:true};return e;}
 function collectEnergy(data){energyDefs.forEach(function(d){d[2].forEach(function(m){var k=d[0]+"/"+m[0],e=getEnergy(data,k),h=energyHist[k]||(energyHist[k]={last:0,values:[]});if(!e){h.last=0;h.values=[];return;}if(!e.retained&&!e.stale&&e.received!==h.last){h.last=e.received;h.values.push(e.value);if(h.values.length>90)h.values.shift();}});});}
 function renderEnergyMeter(m,data){var e=getEnergy(data,m.key),v=e?e.value:null,max=m.fixed;
- m.value.textContent=e?energyNumber(v):"—";if(e)m.value.appendChild(el("em","",m.unit));
+ m.value.textContent=e?(e.estimated?"≈":"")+energyNumber(v):"—";if(e)m.value.appendChild(el("em","",m.unit));
  m.scale.textContent=e?(e.retained?"RETIDO":e.stale?"ANTIGO":m.unit==="A"?"CORRENTE":"POTÊNCIA"):"SEM DADOS";
+ if(e&&e.estimated)m.scale.textContent="EST. 230 V"+(e.retained?" · RETIDO":e.stale?" · ANTIGO":"");
  if(m.compact)m.scale.textContent="0–16 A"+(e&&(e.stale||e.retained)?" · RETIDO":"");
  m.ring.style.opacity=e?(e.stale||e.retained?".45":"1"):"0";
  m.ring.setAttribute("stroke-dashoffset",String(2*Math.PI*42*(1-Math.max(0,Math.min(1,Math.abs(v||0)/max)))));
@@ -72,7 +73,7 @@ function rotationTick(){
  var n=60,paused=false;try{n=Number(window.Hive.rotationSeconds());paused=window.Hive.rotationPaused();}catch(e){}
  if(!isFinite(n)||n<0)n=0;
  if(n!==rotation){rotation=n;nextPage=Date.now()+rotation*1000;}
- if(paused){nextPage=Date.now()+rotation*1000;}
+ if(paused||gesture){nextPage=Date.now()+rotation*1000;}
  else if(rotation>0&&Date.now()>=nextPage){select(pages[(pages.indexOf(selected)+1)%pages.length]);}
  updateClock();
  var b=document.getElementById("rotation");if(b)b.textContent=rotation?"AUTO "+Math.max(0,Math.ceil((nextPage-Date.now())/1000))+"s":"AUTO OFF";
@@ -105,6 +106,12 @@ function select(id){selected=id;nextPage=Date.now()+rotation*1000;deck.textConte
  else{if(id==="all")makeClock();(id==="all"?ids:[id]).forEach(function(n){makeCard(n,id!=="all");});}
  Array.prototype.forEach.call(nav.children,function(b){b.className=b.getAttribute("data-id")===id?"selected":"";});refresh();}
 pages.forEach(function(id){var b=el("button","",id==="all"?"HIVE":id==="energy"?"ENERGIA":id.toUpperCase());b.setAttribute("data-id",id);b.onclick=function(){select(id);};nav.appendChild(b);});
+// Horizontal single-finger gestures only. Normal card taps remain unchanged.
+function swipeDirection(dx,dy,elapsed){return elapsed<=1200&&Math.abs(dx)>=Math.max(45,deck.clientWidth*.07)&&Math.abs(dx)>Math.abs(dy)*1.5?(dx<0?1:-1):0;}
+deck.addEventListener("touchstart",function(e){if(e.touches.length!==1){gesture=null;return;}var t=e.touches[0];gesture={x:t.clientX,y:t.clientY,at:Date.now()};},{passive:true});
+deck.addEventListener("touchcancel",function(){gesture=null;},{passive:true});
+deck.addEventListener("touchend",function(e){var start=gesture;gesture=null;if(!start||e.touches.length||!e.changedTouches.length)return;var t=e.changedTouches[0],dir=swipeDirection(t.clientX-start.x,t.clientY-start.y,Date.now()-start.at);if(!dir)return;e.preventDefault();swipeUntil=Date.now()+450;select(pages[(pages.indexOf(selected)+dir+pages.length)%pages.length]);},{passive:false});
+deck.addEventListener("click",function(e){if(Date.now()<swipeUntil){e.preventDefault();e.stopPropagation();}},true);
 function refresh(){
  var data;try{data=JSON.parse(window.Hive.snapshot());}catch(e){return;}
  var co=document.getElementById("connection");co.textContent=({CONNECTED:"Connected",CONNECTING:"Connecting",NOT_CONFIGURED:"Configure",DISCONNECTED:"Offline",AUTH_ERROR:"Auth error",CONNECTION_ERROR:"Connection error"}[data.connection]||"Offline");co.style.color=data.connection==="CONNECTED"?"#40efa0":"#fbbf24";

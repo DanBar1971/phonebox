@@ -14,8 +14,13 @@ internal class HiveDirectFeed {
     companion object {
         const val ENERGY_ROOT="homeassistant/energia/"
         const val DEFAULT_ENERGY_ROOT="homeassistant/energy"
-        val energyPlaces=linkedMapOf("geral" to "geral","casa" to "casa","mara" to "cmara","anexos" to "anexos","adega" to "adega","solar" to "solar","edp" to "edp_power")
-        fun defaultEnergyTopic(root:String,place:String)=if(place=="solar")"homeassistant/solar_energy" else root+"/"+energyPlaces.getValue(place)
+        val energyPlaces=linkedMapOf("geral" to "geral","casa" to "casa","mara" to "cmara","anexos" to "anexos","adega" to "adega","solar" to "solar_total","edp" to "edp/watts")
+        fun defaultEnergyTopic(root:String,place:String)=root+"/"+energyPlaces.getValue(place)
+        fun migrateTopic(place:String,topic:String):String?=when{
+            place=="edp"&&topic=="homeassistant/energy/edp_power" -> null
+            place=="solar"&&topic=="homeassistant/solar_energy" -> null
+            else -> topic
+        }
         // Each exact subscription maps to a logical metric. An explicit override disables legacy fallback.
         fun energyTopics(s:Settings):Map<String,String>{
             val out=linkedMapOf<String,String>()
@@ -24,8 +29,8 @@ internal class HiveDirectFeed {
                 if(place=="edp"){out[prefix]="edp/watts";continue}
                 out[prefix+"/current"]=place+"/current"
                 out[prefix+"/watts"]=place+"/watts"
-                if(place=="solar")out[prefix+"/power"]=place+"/watts"
-                if(place !in s.energyOverrides && s.energyRoot==DEFAULT_ENERGY_ROOT){
+                if(place=="solar"){out[prefix+"/power"]=place+"/watts";out[prefix+"/potencia"]=place+"/watts"}
+                if((place !in s.energyOverrides || prefix==defaultEnergyTopic(s.energyRoot,place)) && s.energyRoot==DEFAULT_ENERGY_ROOT){
                     val old=when(place){"anexos"->"lavandaria";"solar"->"solar_total";else->place}
                     if(place!="adega"){
                         out[ENERGY_ROOT+old+"/current"]=place+"/current"
@@ -219,9 +224,11 @@ internal class HiveDirectFeed {
                     val metric=energySubscriptions[topic]
                     if(metric!=null){
                         if(message.payload.size>64)return
-                        val value=circuitValue(metric,message.payload.toString(Charsets.UTF_8))?:return
+                        val raw=message.payload.toString(Charsets.UTF_8).trim()
+                        val value=circuitValue(metric,raw)
                         synchronized(lock){
                             if(generation!=g)return
+                            if(value==null){if(raw in listOf("null","unavailable","unknown")&&energy[metric]?.optString("topic")==topic)energy.remove(metric);return}
                             val now=System.currentTimeMillis()/1000
                             val entry=JSONObject().put("value",value).put("received",now).put("retained",message.isRetained).put("primary",!topic.startsWith(ENERGY_ROOT)||s.energyRoot=="homeassistant/energia"||s.energyOverrides.containsKey(metric.substringBefore('/'))).put("topic",topic)
                             if(preferEnergy(energy[metric],entry,now))energy[metric]=entry

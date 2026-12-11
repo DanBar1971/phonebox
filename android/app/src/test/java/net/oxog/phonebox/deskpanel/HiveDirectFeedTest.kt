@@ -130,8 +130,17 @@ class HiveDirectFeedTest {
         val defaults=HiveDirectFeed.energyTopics(HiveDirectFeed.Settings("host",1883,"","",false))
         assertEquals("mara/current",defaults["homeassistant/energy/cmara/current"])
         assertEquals("anexos/current",defaults["homeassistant/energia/lavandaria/current"])
-        assertEquals("solar/watts",defaults["homeassistant/solar_energy/watts"])
-        assertEquals("edp/watts",defaults["homeassistant/energy/edp_power"])
+        assertEquals("solar/watts",defaults["homeassistant/energy/solar_total/watts"])
+        assertEquals("solar/watts",defaults["homeassistant/energy/solar_total/potencia"])
+        assertEquals("solar/watts",defaults["homeassistant/energy/solar_total/power"])
+        assertEquals("solar/watts",defaults["homeassistant/energia/solar_total/potencia"])
+        assertEquals("edp/watts",defaults["homeassistant/energy/edp/watts"])
+        assertFalse(defaults.containsKey("homeassistant/energy/edp_power"))
+        assertNull(HiveDirectFeed.migrateTopic("edp","homeassistant/energy/edp_power"))
+        assertNull(HiveDirectFeed.migrateTopic("solar","homeassistant/solar_energy"))
+        assertEquals("homeassistant/energia/solar_total",HiveDirectFeed.migrateTopic("solar","homeassistant/energia/solar_total"))
+        val portuguese=HiveDirectFeed.energyTopics(HiveDirectFeed.Settings("host",1883,"","",false,energyOverrides=mapOf("solar" to "homeassistant/energia/solar_total")))
+        assertEquals("solar/watts",portuguese["homeassistant/energia/solar_total/potencia"])
         assertEquals(-293.0,HiveDirectFeed.circuitValue("edp/watts","-293")!!,0.0)
         assertNull(HiveDirectFeed.circuitValue("geral/current","NaN"))
         val custom=HiveDirectFeed.energyTopics(HiveDirectFeed.Settings("host",1883,"","",false,energyOverrides=mapOf("geral" to "custom/geral")))
@@ -144,5 +153,23 @@ class HiveDirectFeedTest {
         val live=JSONObject().put("retained",false).put("primary",false).put("received",1001)
         assertTrue(HiveDirectFeed.preferEnergy(old,live,1001))
         assertFalse(HiveDirectFeed.preferEnergy(live,old,1001))
+    }
+    @Test fun liveSolarAndEdpTopics(){
+        val port=System.getenv("HIVE_TEST_BROKER") ?: return
+        val feed=HiveDirectFeed()
+        val pub=org.eclipse.paho.client.mqttv3.MqttClient("tcp://127.0.0.1:$port","hive-solar-edp-test",org.eclipse.paho.client.mqttv3.persist.MemoryPersistence())
+        fun snap()=JSONObject(feed.snapshot())
+        fun await(predicate:()->Boolean){val until=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(12);while(System.nanoTime()<until){if(predicate())return;Thread.sleep(50)};fail("Solar/EDP condition not reached")}
+        val solar="homeassistant/energy/solar_total/potencia"
+        val edp="homeassistant/energy/edp/watts"
+        try{
+            pub.connect();feed.start(HiveDirectFeed.Settings("127.0.0.1",port.toInt(),"","",false))
+            await{snap().getString("connection")=="CONNECTED"}
+            pub.publish(solar,"492.5".toByteArray(),1,false)
+            pub.publish(edp,"563.8".toByteArray(),1,false)
+            await{snap().getJSONObject("energy").optJSONObject("solar/watts")?.optDouble("value")==492.5&&snap().getJSONObject("energy").optJSONObject("edp/watts")?.optDouble("value")==563.8}
+            pub.publish(edp,"null".toByteArray(),1,false)
+            await{!snap().getJSONObject("energy").has("edp/watts")}
+        }finally{feed.close();if(pub.isConnected)pub.disconnect();pub.close()}
     }
 }

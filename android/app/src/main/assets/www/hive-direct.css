@@ -131,3 +131,7 @@ main.overview{grid-template-rows:repeat(8,minmax(0,1fr))}
  .energy-grid>.energy-card,.energy-grid>.energy-card:nth-child(n+5){grid-column:span 1}
  .energy-grid>.energy-card:last-child{grid-column:span 2}
 }
+
+/* Horizontal swipe stays inside the panel, not the browser viewport. */
+#deck{touch-action:pan-y;overscroll-behavior:none}
+.energy-grid .energy-scale{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
