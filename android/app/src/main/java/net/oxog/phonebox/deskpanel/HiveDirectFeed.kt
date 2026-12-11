@@ -96,7 +96,7 @@ internal class HiveDirectFeed {
             val storage=if(extended)data.optJSONObject("storage") else service?.optJSONObject("storage")?.optJSONObject("/media/frigate/recordings")
             fun n(o:JSONObject?,k:String,max:Double=1e12):Double?{
                 val v=o?.opt(k)
-                val d=when(v){is Number->v.toDouble();is String->v.toDoubleOrNull();else->null}
+                val d=when(v){is Number->v.toDouble();is String->v.trim().removeSuffix("%").trim().toDoubleOrNull();else->null}
                 return d?.takeIf{it.isFinite()&&it>=0&&it<=max}
             }
             val safe=JSONObject().put("ts",t).put("ttl",ttl).put("source",if(extended)"vision_health" else "vision_stats")
@@ -108,6 +108,32 @@ internal class HiveDirectFeed {
             if(total!=null)put("disk_total_gib",total/1024)
             if(free!=null&&(total==null||free<=total))put("disk_free_gib",free/1024)
             put("uptime_s",n(if(extended)data else service,"uptime",1e9))
+            // Raw Frigate GPU usage may be a numeric string suffixed with "%".
+            // If multiple GPUs are reported, show the busiest one, not a sum.
+            val gpu=data.optJSONObject("gpu_usages")
+            if(gpu!=null){
+                var usage:Double?=null
+                for(key in gpu.keys()){
+                    val v=n(gpu.optJSONObject(key),"gpu",100.0)?:continue
+                    usage=maxOf(usage?:0.0,v)
+                }
+                put("gpu_percent",usage)
+            }
+            val detectors=data.optJSONObject("detectors")
+            if(detectors!=null){
+                val coral=detectors.optJSONObject("coral")
+                put("coral_inference_ms",n(coral,"inference_speed",100000.0)?.takeIf{it>0})
+            }
+            // Detection throughput is FPS, not utilization. Health envelopes
+            // omit the aggregate, but include per-camera detection_fps.
+            val directFps=n(data,"detection_fps",100000.0)
+            val cameraStats=data.optJSONObject("cameras")
+            var sum=0.0;var known=0
+            if(cameraStats!=null)for(key in cameraStats.keys()){
+                val fps=n(cameraStats.optJSONObject(key),"detection_fps",100000.0)?:continue
+                sum+=fps;known++
+            }
+            put("ai_detection_fps",directFps?:sum.takeIf{known>0&&it<=100000})
             // Do not mistake detector/Coral temperatures for CPU temperature.
             val cams=data.optJSONObject("cameras")
             if(cams!=null){
@@ -116,7 +142,7 @@ internal class HiveDirectFeed {
                 while(keys.hasNext()&&count<100){val cam=cams.optJSONObject(keys.next())?:continue;count++;if((n(cam,"camera_fps")?:0.0)>0)online++}
                 safe.put("camera_count",count).put("camera_online",online)
             }
-            if(listOf("cpu_percent","ram_percent","disk_percent").none{safe.has(it)})return null
+            if(listOf("cpu_percent","ram_percent","disk_percent","gpu_percent","coral_inference_ms","ai_detection_fps").none{safe.has(it)})return null
             return safe
         }
         // Keep independently fresh sources; an incomplete health packet must never erase stats.

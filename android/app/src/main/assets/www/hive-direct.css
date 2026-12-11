@@ -135,3 +135,9 @@ main.overview{grid-template-rows:repeat(8,minmax(0,1fr))}
 /* Horizontal swipe stays inside the panel, not the browser viewport. */
 #deck{touch-action:pan-y;overscroll-behavior:none}
 .energy-grid .energy-scale{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+
+/* Vision: six independent circular gauges and histories, no camera counter. */
+.detail .vision-node .detail-metrics{grid-template-columns:repeat(6,minmax(0,1fr));gap:4px}
+.detail .vision-node .value{font-size:clamp(11px,1.9vw,22px)}
+.detail .vision-node .metric-caption{font-size:clamp(6px,.65vw,9px);overflow:hidden;text-overflow:ellipsis;max-width:100%}
+@media(orientation:portrait){.detail .vision-node .detail-metrics{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr))}}

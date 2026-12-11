@@ -37,9 +37,9 @@ function makeEnergyCard(def,compact){
  a.appendChild(group);deck.appendChild(a);if(compact)a.onclick=function(){select("energy");};
 }
 function refreshEnergy(data){collectEnergy(data);energyCards.forEach(function(m){renderEnergyMeter(m,data);});}
-var cameraField=["camera_online","CÂMARAS","#fb923c",""];
-function nodeFields(id,detail){return id==="vision"?(detail?fields.slice(0,3).concat([cameraField]):fields.slice(0,3)):(detail?fields:fields.slice(0,3));}
-function ratio(f,s){var v=s[f[0]];return f[0]==="camera_online"?(typeof s.camera_count==="number"&&s.camera_count>0?v*100/s.camera_count:null):v;}
+var visionFields=[["gpu_percent","GPU","#38bdf8","%",100],["coral_inference_ms","CORAL","#fb923c","ms",50],["ai_detection_fps","IA","#f472b6","fps",50]];
+function nodeFields(id,detail){return id==="vision"?(detail?fields.slice(0,3).concat(visionFields):fields.slice(0,3)):(detail?fields:fields.slice(0,3));}
+function ratio(f,s){var v=s[f[0]];return typeof v==="number"&&isFinite(v)?v*100/(f[4]||100):null;}
 function pad(v){return (v<10?"0":"")+v;}
 var sky={
  sunny:'<circle cx="24" cy="24" r="9"/><path d="M24 3v6m0 30v6M3 24h6m30 0h6M9 9l4 4m22 22 4 4M9 39l4-4M35 13l4-4"/>',
@@ -91,11 +91,11 @@ function chart(canvas,series){
 function fmt(v){return typeof v==="number"&&isFinite(v)?String(Math.round(v*10)/10):"—";}
 function measure(s,k,u){return fmt(s[k])==="—"?"—":fmt(s[k])+u;}
 function makeCard(id,detail){
- var a=el("section","node"+(detail?" detail-node":""));a.style.setProperty("--accent",colors[id]);
+ var a=el("section","node"+(detail?" detail-node":"")+(id==="vision"?" vision-node":""));a.style.setProperty("--accent",colors[id]);
  var head=el("div","nodehead"),state=el("span","state","SEM DADOS");head.appendChild(el("strong","",names[id]));head.appendChild(state);a.appendChild(head);
  var gauges=el("div",detail?"gauges detail-metrics":"gauges"),meters=[];
  var metrics=nodeFields(id,detail);
- metrics.forEach(function(f){var m=el("div","meter"),dial=el("div","dial"),value=el("span","value","—");m.style.setProperty("--q",f[2]);dial.innerHTML=ringSvg(0);dial.appendChild(value);m.appendChild(dial);m.appendChild(el("span","label",f[1]));var plot=null;if(detail){m.className+=" metric-panel";plot=el("canvas","metric-history");m.appendChild(plot);m.appendChild(el("span","metric-caption",f[0]==="cpu_temp_c"?"0–100 °C":f[0]==="camera_online"?"0–100% disponíveis":"0–100%"));}gauges.appendChild(m);meters.push({fg:dial.querySelector(".fg"),value:value,plot:plot});});
+ metrics.forEach(function(f){var m=el("div","meter"),dial=el("div","dial"),value=el("span","value","—");m.style.setProperty("--q",f[2]);dial.innerHTML=ringSvg(0);dial.appendChild(value);m.appendChild(dial);m.appendChild(el("span","label",f[1]));var plot=null;if(detail){m.className+=" metric-panel";plot=el("canvas","metric-history");m.appendChild(plot);m.appendChild(el("span","metric-caption",f[0]==="cpu_temp_c"?"0–100 °C":f[0]==="coral_inference_ms"?"INFERÊNCIA · 0–50 ms":f[0]==="ai_detection_fps"?"DETEÇÃO · 0–50 fps":f[0]==="gpu_percent"?"MAIOR CARGA · 0–100%":"0–100%"));}gauges.appendChild(m);meters.push({fg:dial.querySelector(".fg"),value:value,plot:plot});});
  a.appendChild(gauges);var bottom=el("div","node-bottom"),note=el("div","note"),temp=el("span","node-temp");bottom.appendChild(note);if(!detail&&id!=="vision")bottom.appendChild(temp);a.appendChild(bottom);var c=null,more=null;
  if(detail){more=el("div","detail-meta");a.appendChild(more);}
  deck.appendChild(a);cards[id]={state:state,meters:meters,note:note,canvas:c,more:more,metrics:metrics,temp:temp};
@@ -116,17 +116,17 @@ function refresh(){
  var data;try{data=JSON.parse(window.Hive.snapshot());}catch(e){return;}
  var co=document.getElementById("connection");co.textContent=({CONNECTED:"Connected",CONNECTING:"Connecting",NOT_CONFIGURED:"Configure",DISCONNECTED:"Offline",AUTH_ERROR:"Auth error",CONNECTION_ERROR:"Connection error"}[data.connection]||"Offline");co.style.color=data.connection==="CONNECTED"?"#40efa0":"#fbbf24";
  updateClock(data);refreshEnergy(data);
- ids.forEach(function(id){var row=data.nodes[id]||{},valid=row.status==="ONLINE",s=row.sample||{},hist=history[id]||(history[id]={ts:null,series:[[],[],[],[]]});
+ ids.forEach(function(id){var row=data.nodes[id]||{},valid=row.status==="ONLINE",s=row.sample||{},hist=history[id]||(history[id]={ts:null,series:nodeFields(id,true).map(function(){return [];})});
  if(!valid){hist.ts=null;hist.series.forEach(function(a){a.length=0;});}else if(hist.ts!==s.ts){if(hist.ts!==null&&(s.ts<hist.ts||s.ts-hist.ts>90))hist.series.forEach(function(a){a.length=0;});hist.ts=s.ts;nodeFields(id,true).forEach(function(f,i){var a=hist.series[i],v=ratio(f,s);if(typeof v!=="number"){a.length=0;return;}a.push(v);if(a.length>90)a.shift();});}
  var card=cards[id];if(!card)return;card.state.textContent=({ONLINE:"ONLINE",OFFLINE:"OFFLINE",STALE:"DESATUALIZADO",NO_DATA:"SEM DADOS",WAITING:"A AGUARDAR MQTT",DENIED:"SEM PERMISSÃO MQTT",DISCONNECTED:"SEM LIGAÇÃO"}[row.status]||"SEM DADOS");card.state.style.color=valid?"#40efa0":row.status==="OFFLINE"?"#f87171":"#fbbf24";
- card.meters.forEach(function(m,i){var f=card.metrics[i],v=valid?s[f[0]]:undefined,pct=valid?ratio(f,s):null,ok=typeof v==="number"&&isFinite(v)&&typeof pct==="number"&&isFinite(pct);m.fg.style.opacity=ok?"1":"0";m.fg.setAttribute("stroke-dashoffset",String(2*Math.PI*42*(1-Math.max(0,Math.min(100,ok?pct:0))/100)));m.value.textContent=ok?fmt(v):"—";if(ok)m.value.appendChild(el("em","",f[0]==="camera_online"?"/"+fmt(s.camera_count):f[3]));});
- card.note.textContent=valid?(id==="vision"?"GRAVAÇÕES LIVRES "+measure(s,"disk_free_gib"," GiB")+" · CÂMARAS "+measure(s,"camera_online","")+"/"+measure(s,"camera_count",""):"RAM "+measure(s,"ram_used_gib"," GiB")+" / "+measure(s,"ram_total_gib"," GiB")+" · DISCO LIVRE "+measure(s,"disk_free_gib"," GiB")):row.status==="DENIED"?"Verifica ACL do broker":"A aguardar telemetria MQTT";
+ card.meters.forEach(function(m,i){var f=card.metrics[i],v=valid?s[f[0]]:undefined,pct=valid?ratio(f,s):null,ok=typeof v==="number"&&isFinite(v)&&typeof pct==="number"&&isFinite(pct);m.fg.style.opacity=ok?"1":"0";m.fg.setAttribute("stroke-dashoffset",String(2*Math.PI*42*(1-Math.max(0,Math.min(100,ok?pct:0))/100)));m.value.textContent=ok?fmt(v):"—";if(ok)m.value.appendChild(el("em","",f[3]));});
+ card.note.textContent=valid?(id==="vision"?"GPU "+measure(s,"gpu_percent","%")+" · CORAL "+measure(s,"coral_inference_ms"," ms")+" · IA "+measure(s,"ai_detection_fps"," fps"):"RAM "+measure(s,"ram_used_gib"," GiB")+" / "+measure(s,"ram_total_gib"," GiB")+" · DISCO LIVRE "+measure(s,"disk_free_gib"," GiB")):row.status==="DENIED"?"Verifica ACL do broker":"A aguardar telemetria MQTT";
  if(id!=="vision"){var t=s.cpu_temp_c,okTemp=valid&&typeof t==="number"&&isFinite(t);card.temp.textContent=okTemp?"♨ "+fmt(t)+"°C":"♨ —";card.temp.style.color=!okTemp?"#93a5b0":t>=85?"#ef4444":t>=75?"#fb923c":t>=60?"#fbbf24":"#40efa0";}
  if(id==="vision"&&!valid){var d=data.vision_diag||{};card.note.textContent=(d.prefix||"frigate")+" · stats "+(d.stats_rx||0)+" / health "+(d.health_rx||0)+" · "+(row.status==="WAITING"?"primeira publicação (~60s)":(d.last_reason||"sem telemetria"));}
  if(card.more){
  card.meters.forEach(function(m,i){if(m.plot)chart(m.plot,[{data:hist.series[i],color:card.metrics[i][2]}]);});
  var uptime=typeof s.uptime_s==="number"?Math.floor(s.uptime_s/86400)+"d "+Math.floor(s.uptime_s%86400/3600)+"h":"—";
- var blocks=valid?(id==="vision"?[["DISCO GRAVAÇÕES",measure(s,"disk_total_gib"," GiB")],["LIVRE",measure(s,"disk_free_gib"," GiB")],["UPTIME",uptime],["CÂMARAS",measure(s,"camera_online","")+"/"+measure(s,"camera_count","")]]:[["RAM USADA",measure(s,"ram_used_gib"," GiB")],["DISCO LIVRE",measure(s,"disk_free_gib"," GiB")],["SWAP",measure(s,"swap_percent","%")],["BATERIA",measure(s,"battery_percent","%")],["UPTIME",uptime],["FALHAS",measure(s,"failed_services","")]]):[["ESTADO","Sem amostra atual"]];
+ var blocks=valid?(id==="vision"?[["DISCO GRAVAÇÕES",measure(s,"disk_total_gib"," GiB")],["LIVRE",measure(s,"disk_free_gib"," GiB")],["UPTIME",uptime],["GPU",typeof s.gpu_percent==="number"?"Telemetria ativa":"Sem telemetria"]]:[["RAM USADA",measure(s,"ram_used_gib"," GiB")],["DISCO LIVRE",measure(s,"disk_free_gib"," GiB")],["SWAP",measure(s,"swap_percent","%")],["BATERIA",measure(s,"battery_percent","%")],["UPTIME",uptime],["FALHAS",measure(s,"failed_services","")]]):[["ESTADO","Sem amostra atual"]];
  card.more.textContent="";blocks.forEach(function(b){var cell=el("div","meta-cell");cell.appendChild(el("span","meta-label",b[0]));cell.appendChild(el("strong","meta-value",b[1]));card.more.appendChild(cell);});
  }
  });

@@ -172,4 +172,24 @@ class HiveDirectFeedTest {
             await{!snap().getJSONObject("energy").has("edp/watts")}
         }finally{feed.close();if(pub.isConnected)pub.disconnect();pub.close()}
     }
+    @Test fun visionAcceleratorMetrics(){
+        val d=stats(1000)
+        d.put("gpu_usages",JSONObject().put("Intel",JSONObject().put("gpu","22.5%")).put("other",JSONObject().put("gpu","9%")))
+        d.put("detectors",JSONObject().put("coral",JSONObject().put("inference_speed",11.12).put("cpu","0.4")))
+        d.put("detection_fps",1.1)
+        val v=HiveDirectFeed.visionSample(d,false,1000)!!
+        assertEquals(22.5,v.getDouble("gpu_percent"),0.0)
+        assertEquals(11.12,v.getDouble("coral_inference_ms"),0.0)
+        assertEquals(1.1,v.getDouble("ai_detection_fps"),0.0)
+        d.remove("gpu_usages")
+        assertFalse(HiveDirectFeed.visionSample(d,false,1000)!!.has("gpu_percent"))
+        d.put("gpu_usages",JSONObject().put("Intel",JSONObject().put("gpu","")))
+        assertFalse(HiveDirectFeed.visionSample(d,false,1000)!!.has("gpu_percent"))
+        val h=health(1001).put("detectors",JSONObject().put("coral",JSONObject().put("inference_speed",12.5)))
+        val he=HiveDirectFeed.visionSample(h,true,1001)!!
+        assertEquals(12.5,he.getDouble("coral_inference_ms"),0.0)
+        val merged=HiveDirectFeed.mergeVision(v,he,1001)!!
+        assertEquals(22.5,merged.getDouble("gpu_percent"),0.0)
+        assertEquals(12.5,merged.getDouble("coral_inference_ms"),0.0)
+    }
 }
