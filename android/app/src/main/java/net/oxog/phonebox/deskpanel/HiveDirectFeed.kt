@@ -12,6 +12,16 @@ import javax.net.ssl.SSLSocketFactory
 internal class HiveDirectFeed {
     data class Settings(val host:String, val port:Int, val user:String, val password:String, val tls:Boolean, val visionPrefix:String = "frigate")
     companion object {
+        const val WEATHER_TOPIC="NEXO/HIVE/weather"
+        private val conditions=setOf("clear-night","cloudy","exceptional","fog","hail","lightning","lightning-rainy","partlycloudy","pouring","rainy","snowy","snowy-rainy","sunny","windy","windy-variant")
+        fun weatherSample(data:JSONObject,now:Long):JSONObject? {
+            if(data.optString("schema")!="nexo.hive.weather.v1")return null
+            val ts=(data.opt("ts") as? Number)?.toDouble() ?: return null
+            val temp=(data.opt("temperature_c") as? Number)?.toDouble() ?: return null
+            val condition=data.optString("condition")
+            if(!ts.isFinite()||ts<now-1200||ts>now+10||!temp.isFinite()||temp !in -90.0..65.0||condition !in conditions)return null
+            return JSONObject().put("ts",ts).put("temperature_c",temp).put("condition",condition)
+        }
         val nodes = listOf("nexo", "mnemo", "logos", "vision")
         val fields = mapOf("cpu_percent" to 100.0,"ram_percent" to 100.0,"disk_percent" to 100.0,
             "cpu_temp_c" to 150.0,"swap_percent" to 100.0,"data_percent" to 100.0,
@@ -90,6 +100,7 @@ internal class HiveDirectFeed {
     private var generation=0L
     private var client:MqttClient?=null
     private var state="NOT_CONFIGURED"
+    private var weather:JSONObject?=null
     private var visionStats:JSONObject?=null
     private var visionHealth:JSONObject?=null
     private var visionStatsRx=0L
@@ -106,6 +117,7 @@ internal class HiveDirectFeed {
     private var visionLastReason=""
     private var visionLastReceived=0L
     private fun resetVision(s:Settings){
+        weather=null
         visionRoot=s.visionPrefix;broker=s.host+":"+s.port
         visionGrants="";visionReceived=0;visionAccepted=0;visionRejected=0
         visionStats=null;visionHealth=null;visionStatsRx=0;visionHealthRx=0;visionConnectedAt=0
@@ -152,6 +164,15 @@ internal class HiveDirectFeed {
                 }
                 override fun deliveryComplete(token:IMqttDeliveryToken?){}
                 override fun messageArrived(topic:String,message:MqttMessage){
+                    if(topic==WEATHER_TOPIC){
+                        if(message.payload.size>2048)return
+                        synchronized(lock){
+                            if(generation!=g)return
+                            val sample=runCatching{weatherSample(JSONObject(message.payload.toString(Charsets.UTF_8)),System.currentTimeMillis()/1000)}.getOrNull()
+                            if(sample!=null && (weather?.optDouble("ts")?:0.0)<=sample.optDouble("ts"))weather=sample
+                        }
+                        return
+                    }
                     val visionRoot=s.visionPrefix
                     if(topic==visionRoot+"/nexo/health" || topic==visionRoot+"/stats" || topic==visionRoot+"/available"){
                         synchronized(lock){
@@ -223,6 +244,8 @@ internal class HiveDirectFeed {
                 visionConnectedAt=System.currentTimeMillis()/1000
                 if(visionToken.grantedQos.take(2).all{it==128})availability["vision"]="denied"
             }}
+            // Weather is optional; denied subscriptions must not interrupt node telemetry.
+            runCatching{link.subscribeWithResponse(WEATHER_TOPIC,1)}
             synchronized(lock){if(generation==g && link.isConnected)state="CONNECTED"}
         }catch(e:Exception){
             dispose(c);client=null
@@ -249,7 +272,7 @@ internal class HiveDirectFeed {
             if(status=="ONLINE")row.put("sample",sample)
             out.put(n,row)
         }
-        JSONObject().put("connection",state).put("nodes",out).put("vision_diag",JSONObject()
+        JSONObject().put("connection",state).put("nodes",out).put("weather",if(state=="CONNECTED")weather?.takeIf{it.optDouble("ts")>=now-1200&&it.optDouble("ts")<=now+10}?:JSONObject.NULL else JSONObject.NULL).put("vision_diag",JSONObject()
             .put("broker",broker).put("prefix",visionRoot).put("suback",visionGrants)
             .put("received",visionReceived).put("accepted",visionAccepted).put("rejected",visionRejected)
             .put("stats_rx",visionStatsRx).put("health_rx",visionHealthRx)

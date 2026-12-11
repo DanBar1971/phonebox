@@ -73,4 +73,29 @@ class HiveDirectFeedTest {
             assertNull(sample())
         }finally{feed.close();if(pub.isConnected)pub.disconnect();pub.close()}
     }
+    @Test fun weatherValidation(){
+        val d=JSONObject().put("schema","nexo.hive.weather.v1").put("ts",1000).put("temperature_c",-3.5).put("condition","sunny").put("private","no")
+        val w=HiveDirectFeed.weatherSample(d,1000)!!
+        assertEquals(-3.5,w.getDouble("temperature_c"),0.0)
+        assertFalse(w.has("private"))
+        assertNull(HiveDirectFeed.weatherSample(d,2201))
+        assertNull(HiveDirectFeed.weatherSample(d,989))
+        assertNull(HiveDirectFeed.weatherSample(d.put("condition","invalid"),1000))
+    }
+    @Test fun retainedWeatherDeliveredOnConnect(){
+        val port=System.getenv("HIVE_TEST_BROKER") ?: return
+        val feed=HiveDirectFeed()
+        val pub=org.eclipse.paho.client.mqttv3.MqttClient("tcp://127.0.0.1:$port","hive-weather-test",org.eclipse.paho.client.mqttv3.persist.MemoryPersistence())
+        try{
+            pub.connect()
+            val d=JSONObject().put("schema","nexo.hive.weather.v1").put("ts",System.currentTimeMillis()/1000).put("temperature_c",3.5).put("condition","sunny")
+            pub.publish(HiveDirectFeed.WEATHER_TOPIC,d.toString().toByteArray(),1,true)
+            feed.start(HiveDirectFeed.Settings("127.0.0.1",port.toInt(),"","",false))
+            val deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(12)
+            var w:JSONObject?=null
+            while(System.nanoTime()<deadline){w=JSONObject(feed.snapshot()).optJSONObject("weather");if(w!=null)break;Thread.sleep(50)}
+            assertNotNull(w)
+            assertEquals(3.5,w!!.getDouble("temperature_c"),0.0)
+        }finally{feed.close();if(pub.isConnected){pub.publish(HiveDirectFeed.WEATHER_TOPIC,ByteArray(0),1,true);pub.disconnect()};pub.close()}
+    }
 }
