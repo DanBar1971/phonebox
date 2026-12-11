@@ -33,3 +33,6 @@ Horizontal swipe cycles pages in either direction and resets automatic rotation.
 
 ## 0.2.10 — Vision accelerators
 Remove camera counts from the UI; VISION detail shows CPU/RAM/DISK/GPU/CORAL/IA. GPU uses actual busiest reported GPU utilization from gpu_usages, accepting numeric percent strings, never substituting CPU. CORAL shows inference latency in ms (0–50 display scale); IA shows detection FPS (0–50 display scale), not hardware usage. Overview footer shows all three. Missing GPU remains unavailable until Frigate publishes usage; no changes to Dell or hardware acceleration. Same signing and CI tests.
+
+## 0.2.11 — VISION 0.1.94 telemetry
+Subscribe read-only to <prefix>/alien/telemetry in addition to stats and health. Accept both health schemas and normalized GPU percentages; display Neural Live metrics for up to 120 seconds after the source sample, independently of other metrics. Missing hardware metrics remain unavailable. Existing energy/dashboard/signing settings preserved. Broker ACL and real Dell GPU collector still require verification.

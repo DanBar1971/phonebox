@@ -85,7 +85,7 @@ internal class HiveDirectFeed {
             "battery_percent" to 100.0,"failed_services" to 100000.0,"load_1m" to 100000.0)
         // Existing Frigate/ALIEN VISION stats report storage in MiB, not bytes.
         fun visionSample(data:JSONObject, extended:Boolean, now:Long):JSONObject? {
-            if(extended && data.optString("schema")!="nexo.alien_vision.health.v1")return null
+            if(extended && data.optString("schema") !in setOf("nexo.alien_vision.health.v1","alien.vision.telemetry.v1"))return null
             val service=data.optJSONObject("service")
             val ts=(if(extended)data.opt("sample_timestamp") else service?.opt("last_updated")) as? Number ?: return null
             val t=ts.toDouble()
@@ -110,14 +110,25 @@ internal class HiveDirectFeed {
             put("uptime_s",n(if(extended)data else service,"uptime",1e9))
             // Raw Frigate GPU usage may be a numeric string suffixed with "%".
             // If multiple GPUs are reported, show the busiest one, not a sum.
-            val gpu=data.optJSONObject("gpu_usages")
+            val gpu=if(extended)data.optJSONObject("gpu")?:data.optJSONObject("gpu_usages") else data.optJSONObject("gpu_usages")
             if(gpu!=null){
                 var usage:Double?=null
                 for(key in gpu.keys()){
-                    val v=n(gpu.optJSONObject(key),"gpu",100.0)?:continue
+                    val v=n(gpu.optJSONObject(key),"gpu_percent",100.0)?:n(gpu.optJSONObject(key),"gpu",100.0)?:continue
                     usage=maxOf(usage?:0.0,v)
                 }
                 put("gpu_percent",usage)
+            }
+            val neural=data.optJSONObject("neural")
+            val nt=n(neural,"sample_timestamp")
+            if(nt!=null && nt>=now-120 && nt<=now+10){
+                val m=neural?.optJSONObject("metrics")
+                put("neural_sample_ts",nt)
+                for((key,max) in mapOf("actual_fps" to 100.0,"frames" to 10000000.0,"received_frames" to 100000000.0,"dropped" to 100000000.0,"reconnects" to 100000.0,"initialization_ms" to 1000000.0,"first_inference_ms" to 1000000.0,"steady_p50_ms" to 1000000.0,"steady_p95_ms" to 1000000.0,"worker_cpu_percent" to 100000.0,"rss_mib" to 1000000.0,"available_ram_mib" to 1000000.0,"objects_count" to 100000.0,"tracks_count" to 100000.0))put("neural_"+key,n(m,key,max))
+                val device=neural?.optString("device")
+                if(device in listOf("CPU","GPU"))safe.put("neural_device",device)
+                val status=neural?.optString("state")
+                if(status in listOf("running","complete","cancelled","error"))safe.put("neural_state",status)
             }
             val detectors=data.optJSONObject("detectors")
             if(detectors!=null){
@@ -146,8 +157,8 @@ internal class HiveDirectFeed {
             return safe
         }
         // Keep independently fresh sources; an incomplete health packet must never erase stats.
-        fun mergeVision(stats:JSONObject?,health:JSONObject?,now:Long):JSONObject? {
-            val fresh=listOfNotNull(stats,health).filter {
+        fun mergeVision(stats:JSONObject?,health:JSONObject?,now:Long,telemetry:JSONObject?=null):JSONObject? {
+            val fresh=listOfNotNull(stats,health,telemetry).filter {
                 val t=it.optDouble("ts")
                 t.isFinite() && t<=now+10 && t>=now-it.optDouble("ttl",180.0)
             }.sortedWith(compareBy<JSONObject>{it.optDouble("ts")}.thenBy{if(it.optString("source")=="vision_stats")1 else 0})
@@ -158,9 +169,10 @@ internal class HiveDirectFeed {
                     if(k !in listOf("ts","ttl","source")&&!src.isNull(k))out.put(k,src.get(k))
                 }
             }
+            if(out.optDouble("neural_sample_ts",0.0)<now-120){val keys=out.keys().asSequence().filter{it.startsWith("neural_")}.toList();for(k in keys)out.remove(k)}
             val newest=fresh.last()
             out.put("ts",newest.getDouble("ts")).put("ttl",newest.optDouble("ttl",180.0))
-            out.put("source",if(fresh.size==2)"stats+health" else newest.optString("source"))
+            out.put("source",if(fresh.size==2 && telemetry==null)"stats+health" else if(fresh.size>1)"combined" else newest.optString("source"))
             return out
         }
         fun validate(node:String, data:JSONObject, now:Long):JSONObject? {
@@ -185,6 +197,8 @@ internal class HiveDirectFeed {
     private var weather:JSONObject?=null
     private var visionStats:JSONObject?=null
     private var visionHealth:JSONObject?=null
+    private var visionTelemetry:JSONObject?=null
+    private var visionTelemetryRx=0L
     private var visionStatsRx=0L
     private var visionHealthRx=0L
     private var visionConnectedAt=0L
@@ -202,7 +216,7 @@ internal class HiveDirectFeed {
         weather=null;energy.clear()
         visionRoot=s.visionPrefix;broker=s.host+":"+s.port
         visionGrants="";visionReceived=0;visionAccepted=0;visionRejected=0
-        visionStats=null;visionHealth=null;visionStatsRx=0;visionHealthRx=0;visionConnectedAt=0
+        visionStats=null;visionHealth=null;visionTelemetry=null;visionStatsRx=0;visionHealthRx=0;visionTelemetryRx=0;visionConnectedAt=0
         visionLastTopic="";visionLastBytes=0;visionLastReason="";visionLastReceived=0
     }
     private val samples=mutableMapOf<String,JSONObject>()
@@ -271,22 +285,23 @@ internal class HiveDirectFeed {
                         return
                     }
                     val visionRoot=s.visionPrefix
-                    if(topic==visionRoot+"/nexo/health" || topic==visionRoot+"/stats" || topic==visionRoot+"/available"){
+                    if(topic==visionRoot+"/alien/telemetry" || topic==visionRoot+"/nexo/health" || topic==visionRoot+"/stats" || topic==visionRoot+"/available"){
                         synchronized(lock){
                             if(generation!=g)return
                             visionReceived++;visionLastTopic=topic;visionLastBytes=message.payload.size;visionLastReceived=System.currentTimeMillis()/1000
                             if(message.payload.size>262144){visionRejected++;visionLastReason="Mensagem demasiado grande";return}
                             val raw=message.payload.toString(Charsets.UTF_8)
                             if(topic.endsWith("/available")){
-                                if(raw=="offline"||raw=="stopped"){availability["vision"]="offline";samples.remove("vision");visionStats=null;visionHealth=null}
+                                if(raw=="offline"||raw=="stopped"){availability["vision"]="offline";samples.remove("vision");visionStats=null;visionHealth=null;visionTelemetry=null}
                                 else if(raw=="online")availability["vision"]="online"
                                 visionLastReason="Disponibilidade: "+(availability["vision"]?:"desconhecida")
                             }else{
                                 val obj=runCatching{JSONObject(raw)}.getOrNull()
                                 if(obj==null){visionRejected++;visionLastReason="JSON inválido";return}
                                 val now=System.currentTimeMillis()/1000
-                                val extended=topic.endsWith("/nexo/health")
-                                if(extended)visionHealthRx++ else visionStatsRx++
+                                val telemetry=topic.endsWith("/alien/telemetry")
+                                val extended=telemetry||topic.endsWith("/nexo/health")
+                                if(telemetry)visionTelemetryRx++ else if(extended)visionHealthRx++ else visionStatsRx++
                                 val v=runCatching{visionSample(obj,extended,now)}.getOrNull()
                                 if(v==null){
                                     visionRejected++
@@ -295,9 +310,9 @@ internal class HiveDirectFeed {
                                     return
                                 }
                                 visionAccepted++;visionLastReason="Telemetria válida"
-                                val previous=if(extended)visionHealth else visionStats
+                                val previous=if(telemetry)visionTelemetry else if(extended)visionHealth else visionStats
                                 if(previous==null||previous.optDouble("ts")<=v.optDouble("ts")){
-                                    if(extended)visionHealth=v else visionStats=v
+                                    if(telemetry)visionTelemetry=v else if(extended)visionHealth=v else visionStats=v
                                 }
                             }
                         }
@@ -334,12 +349,12 @@ internal class HiveDirectFeed {
             val token=link.subscribeWithResponse(topics,IntArray(topics.size){1})
             if(token.grantedQos.any{it==128})throw IllegalStateException("HIVE subscription denied")
             // Existing Vision topics are optional: broker ACL denial must not disconnect the three HIVE nodes.
-            val visionTopics=arrayOf(s.visionPrefix+"/nexo/health",s.visionPrefix+"/stats",s.visionPrefix+"/available")
+            val visionTopics=arrayOf(s.visionPrefix+"/nexo/health",s.visionPrefix+"/stats",s.visionPrefix+"/alien/telemetry",s.visionPrefix+"/available")
             val visionToken=link.subscribeWithResponse(visionTopics,IntArray(visionTopics.size){1})
             synchronized(lock){if(generation==g){
                 visionGrants=visionToken.grantedQos.joinToString(",")
                 visionConnectedAt=System.currentTimeMillis()/1000
-                if(visionToken.grantedQos.take(2).all{it==128})availability["vision"]="denied"
+                if(visionToken.grantedQos.take(3).all{it==128})availability["vision"]="denied"
             }}
             // Weather is optional; denied subscriptions must not interrupt node telemetry.
             runCatching{link.subscribeWithResponse(WEATHER_TOPIC,1)}
@@ -357,12 +372,12 @@ internal class HiveDirectFeed {
         val now=System.currentTimeMillis()/1000
         val out=JSONObject()
         for(n in nodes){
-            val sample=if(n=="vision")mergeVision(visionStats,visionHealth,now) else samples[n]
+            val sample=if(n=="vision")mergeVision(visionStats,visionHealth,now,visionTelemetry) else samples[n]
             val status=when{
                 state!="CONNECTED" -> "DISCONNECTED"
                 availability[n]=="offline" -> "OFFLINE"
                 availability[n]=="denied" -> "DENIED"
-                sample==null && n=="vision" && (visionStats!=null||visionHealth!=null) -> "STALE"
+                sample==null && n=="vision" && (visionStats!=null||visionHealth!=null||visionTelemetry!=null) -> "STALE"
                 sample==null && n=="vision" && visionConnectedAt>0 && now-visionConnectedAt<75 -> "WAITING"
                 sample==null -> "NO_DATA"
                 sample.optDouble("ts")<now-sample.optDouble("ttl",90.0) || sample.optDouble("ts")>now+10 -> "STALE"
@@ -380,7 +395,7 @@ internal class HiveDirectFeed {
         JSONObject().put("connection",state).put("nodes",out).put("energy",e).put("weather",if(state=="CONNECTED")weather?.takeIf{it.optDouble("ts")>=now-1200&&it.optDouble("ts")<=now+10}?:JSONObject.NULL else JSONObject.NULL).put("vision_diag",JSONObject()
             .put("broker",broker).put("prefix",visionRoot).put("suback",visionGrants)
             .put("received",visionReceived).put("accepted",visionAccepted).put("rejected",visionRejected)
-            .put("stats_rx",visionStatsRx).put("health_rx",visionHealthRx)
+            .put("stats_rx",visionStatsRx).put("health_rx",visionHealthRx).put("telemetry_rx",visionTelemetryRx)
             .put("connected_seconds",if(visionConnectedAt>0)now-visionConnectedAt else 0)
             .put("last_topic",visionLastTopic).put("last_bytes",visionLastBytes).put("last_reason",visionLastReason)
             .put("last_age",if(visionLastReceived>0)now-visionLastReceived else JSONObject.NULL)).toString()

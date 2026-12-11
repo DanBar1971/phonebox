@@ -192,4 +192,36 @@ class HiveDirectFeedTest {
         assertEquals(22.5,merged.getDouble("gpu_percent"),0.0)
         assertEquals(12.5,merged.getDouble("coral_inference_ms"),0.0)
     }
+
+    @Test fun visionNewTelemetry(){
+        val d=JSONObject("""{"schema":"alien.vision.telemetry.v1","sample_timestamp":1000,"interval":60,"system":{"cpu_percent":10,"memory_percent":55},"gpu":{"Intel UHD 620":{"gpu_percent":37.5}},"neural":{"sample_timestamp":999,"state":"complete","device":"GPU","metrics":{"actual_fps":4.98,"steady_p50_ms":10.09,"frames":290,"dropped":457,"rss_mib":504.3,"private":"secret"}}}""")
+        val v=HiveDirectFeed.visionSample(d,true,1000)!!
+        assertEquals(37.5,v.getDouble("gpu_percent"),0.0)
+        assertEquals(4.98,v.getDouble("neural_actual_fps"),0.0)
+        assertFalse(v.toString().contains("secret"))
+        assertFalse(HiveDirectFeed.mergeVision(null,null,1121,v)!!.has("neural_actual_fps"))
+        d.getJSONObject("gpu").getJSONObject("Intel UHD 620").put("gpu_percent",JSONObject.NULL)
+        assertFalse(HiveDirectFeed.visionSample(d,true,1000)!!.has("gpu_percent"))
+    }
+    @Test fun receivesNewTelemetryTopic(){
+        val port=System.getenv("HIVE_TEST_BROKER") ?: return
+        val feed=HiveDirectFeed()
+        val pub=org.eclipse.paho.client.mqttv3.MqttClient("tcp://127.0.0.1:$port","hive-new-telemetry-test",org.eclipse.paho.client.mqttv3.persist.MemoryPersistence())
+        try{
+            pub.connect();feed.start(HiveDirectFeed.Settings("127.0.0.1",port.toInt(),"","",false,"visiontest"))
+            val deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(12)
+            while(System.nanoTime()<deadline&&JSONObject(feed.snapshot()).getString("connection")!="CONNECTED")Thread.sleep(50)
+            assertEquals("CONNECTED",JSONObject(feed.snapshot()).getString("connection"))
+            val now=System.currentTimeMillis()/1000
+            val d=JSONObject().put("schema","alien.vision.telemetry.v1").put("sample_timestamp",now).put("gpu",JSONObject().put("Intel",JSONObject().put("gpu_percent",37.5)))
+            pub.publish("visiontest/alien/telemetry",d.toString().toByteArray(),1,false)
+            val until=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(12)
+            while(System.nanoTime()<until){
+                val snap=JSONObject(feed.snapshot())
+                if(snap.getJSONObject("nodes").getJSONObject("vision").optJSONObject("sample")?.optDouble("gpu_percent")==37.5){assertEquals(1,snap.getJSONObject("vision_diag").getInt("telemetry_rx"));return}
+                Thread.sleep(50)
+            }
+            fail("Missing new VISION telemetry")
+        }finally{feed.close();if(pub.isConnected)pub.disconnect();pub.close()}
+    }
 }
