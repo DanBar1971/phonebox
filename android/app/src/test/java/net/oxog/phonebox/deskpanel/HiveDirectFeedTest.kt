@@ -224,4 +224,16 @@ class HiveDirectFeedTest {
             fail("Missing new VISION telemetry")
         }finally{feed.close();if(pub.isConnected)pub.disconnect();pub.close()}
     }
+
+    @Test fun dedicatedGpuStatusAndZero(){
+        val d=JSONObject("""{"schema":"alien.vision.gpu.v1","sample_timestamp":1001,"interval":60,"gpu_percent":0,"gpu_status":{"state":"available","source":"intel_gpu_top"}}""")
+        val v=HiveDirectFeed.visionSample(d,true,1001)!!
+        assertEquals(0.0,v.getDouble("gpu_percent"),0.0)
+        assertEquals("intel_gpu_top",v.getString("gpu_source"))
+        d.put("sample_timestamp",1002).put("gpu_percent",JSONObject.NULL).put("gpu_status",JSONObject().put("state","no_readable_counters"))
+        val bad=HiveDirectFeed.visionSample(d,true,1002)!!
+        val merged=HiveDirectFeed.mergeVision(null,null,1002,v,bad)!!
+        assertFalse(merged.has("gpu_percent"))
+        assertEquals("no_readable_counters",merged.getString("gpu_state"))
+    }
 }

@@ -36,3 +36,6 @@ Remove camera counts from the UI; VISION detail shows CPU/RAM/DISK/GPU/CORAL/IA.
 
 ## 0.2.11 — VISION 0.1.94 telemetry
 Subscribe read-only to <prefix>/alien/telemetry in addition to stats and health. Accept both health schemas and normalized GPU percentages; display Neural Live metrics for up to 120 seconds after the source sample, independently of other metrics. Missing hardware metrics remain unavailable. Existing energy/dashboard/signing settings preserved. Broker ACL and real Dell GPU collector still require verification.
+
+## 0.2.12
+Accept dedicated VISION /alien/gpu and combined GPU status, distinguish missing counters from valid zero, display source and receipt count. No new privileges or command subscriptions.
